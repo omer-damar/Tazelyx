@@ -8,7 +8,15 @@
     "scheme": "tazelyx",
     "userInterfaceStyle": "automatic",
     "ios": {
-      "icon": "./assets/expo.icon"
+      "icon": "./assets/expo.icon",
+      "bundleIdentifier": "com.tazelyx.app",
+      "infoPlist": {
+        "NSLocalNetworkUsageDescription": "Tazelyx, yerel ağdaki Tazelyx sunucusuna bağlanmak için yerel ağ erişimine ihtiyaç duyar.",
+        "NSAppTransportSecurity": {
+          "NSAllowsArbitraryLoads": true,
+          "NSAllowsLocalNetworking": true
+        }
+      }
     },
     "android": {
       "adaptiveIcon": {

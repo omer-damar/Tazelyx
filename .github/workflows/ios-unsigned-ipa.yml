@@ -1,0 +1,88 @@
+# iPhone'a Expo Go olmadan kurulabilen, İMZASIZ bir .ipa üretir.
+#
+# Windows'ta iOS derlemesi yapılamadığı için derleme GitHub'ın macOS
+# makinesinde yapılır. Çıkan .ipa imzasızdır; telefona kurarken Sideloadly
+# gibi bir araç onu kullanıcının kendi (ücretsiz) Apple hesabıyla imzalar.
+#
+# Sunucu adresi derlemeye GÖMÜLMEZ (EXPO_PUBLIC_API_URL bilerek tanımlı
+# değil): kurulu uygulamada giriş ekranındaki "Sunucu: … · Değiştir"
+# bağlantısından girilir (bkz. client/src/app/(auth)/server.tsx). Böylece
+# üretilen dosyada hiçbir IP adresi bulunmaz ve ağ değişince yeniden
+# derlemek gerekmez.
+#
+# Yalnızca elle çalıştırılır: GitHub > Actions > "iOS imzasız IPA" > Run workflow.
+name: iOS imzasız IPA
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-unsigned-ipa-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    # Uygulama simgesi Icon Composer biçiminde (client/assets/expo.icon);
+    # bunu derleyebilmek için Xcode 26 gerekir.
+    runs-on: macos-26
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: client
+
+    steps:
+      - name: Kodu al
+        uses: actions/checkout@v4
+
+      - name: Node.js kur
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: client/package-lock.json
+
+      - name: Bağımlılıkları kur
+        run: npm ci
+
+      - name: Yerel iOS projesini üret
+        run: npx expo prebuild --platform ios --clean --no-install
+
+      - name: CocoaPods bağımlılıklarını kur
+        working-directory: client/ios
+        run: pod install
+
+      - name: İmzasız derle
+        run: |
+          WORKSPACE=$(ls -d ios/*.xcworkspace | head -n 1)
+          SCHEME=$(basename "$WORKSPACE" .xcworkspace)
+          echo "Çalışma alanı: $WORKSPACE, şema: $SCHEME"
+          xcodebuild \
+            -workspace "$WORKSPACE" \
+            -scheme "$SCHEME" \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: .ipa paketle
+        run: |
+          APP=$(ls -d build/Build/Products/Release-iphoneos/*.app | head -n 1)
+          mkdir -p Payload
+          cp -R "$APP" Payload/
+          zip -qry Tazelyx-unsigned.ipa Payload
+          ls -lh Tazelyx-unsigned.ipa
+
+      - name: .ipa dosyasını yükle
+        uses: actions/upload-artifact@v4
+        with:
+          name: Tazelyx-unsigned-ipa
+          path: client/Tazelyx-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 7
