@@ -1,4 +1,4 @@
-import DateTimePicker from "@react-native-community/datetimepicker";
+import DateTimePicker, { DateTimePickerAndroid } from "@react-native-community/datetimepicker";
 import { router, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
 import {
@@ -81,6 +81,23 @@ export default function EditProductScreen() {
   useEffect(() => {
     load();
   }, [load]);
+
+  // Android'de takvim kendi sistem penceresinde açılır; Modal içine konunca
+  // Modal'ın karartılmış katmanı takvimin üstünde kalıp dokunmaları
+  // engelliyordu. Modal yalnızca iOS'taki çark görünümü için kullanılır.
+  function openDatePicker() {
+    if (Platform.OS !== "android") {
+      setShowDatePicker(true);
+      return;
+    }
+    DateTimePickerAndroid.open({
+      value: manualExpireDate ?? new Date(),
+      mode: "date",
+      onChange: (event, selectedDate) => {
+        if (event.type === "set" && selectedDate) setManualExpireDate(selectedDate);
+      },
+    });
+  }
 
   function bumpQuantity(direction: 1 | -1) {
     const step = unit === "adet" ? 1 : 0.1;
@@ -237,7 +254,7 @@ export default function EditProductScreen() {
         <View>
           <Text className="text-ink-muted dark:text-slate-400 mb-1 text-sm">Son kullanma tarihi</Text>
           <Pressable
-            onPress={() => setShowDatePicker(true)}
+            onPress={openDatePicker}
             className="border border-slate-200 dark:border-white/10 rounded-xl px-4 py-3 bg-slate-50 dark:bg-white/5 active:opacity-70">
             <Text className="text-ink dark:text-white">
               {manualExpireDate
@@ -271,7 +288,7 @@ export default function EditProductScreen() {
       </View>
 
       <Modal
-        visible={showDatePicker}
+        visible={Platform.OS === "ios" && showDatePicker}
         transparent
         animationType="fade"
         onRequestClose={() => setShowDatePicker(false)}>

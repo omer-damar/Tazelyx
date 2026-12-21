@@ -1,5 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
-import DateTimePicker from "@react-native-community/datetimepicker";
+import DateTimePicker, { DateTimePickerAndroid } from "@react-native-community/datetimepicker";
 import * as ImagePicker from "expo-image-picker";
 import { router } from "expo-router";
 import { useState } from "react";
@@ -129,6 +129,26 @@ export default function UploadReceiptScreen() {
     setReviewItems((current) =>
       current?.map((item) => (item.id === id ? { ...item, selected: !item.selected } : item)) ?? null
     );
+  }
+
+  // Android'de takvim zaten kendi sistem penceresinde açılır; onu bir Modal'ın
+  // içine koymak, Modal'ın karartılmış katmanını takvimin üstünde bırakıp
+  // dokunmaları engelliyordu. Bu yüzden Android'de takvim doğrudan açılır,
+  // Modal yalnızca iOS'taki çark (spinner) görünümü için kullanılır.
+  function openDatePicker(id: string) {
+    if (Platform.OS !== "android") {
+      setDatePickerForId(id);
+      return;
+    }
+    const item = reviewItems?.find((entry) => entry.id === id);
+    DateTimePickerAndroid.open({
+      value: item?.manualExpireDate ?? new Date(),
+      mode: "date",
+      minimumDate: new Date(),
+      onChange: (event, selectedDate) => {
+        if (event.type === "set" && selectedDate) setItemDate(id, selectedDate);
+      },
+    });
   }
 
   function setItemDate(id: string, date: Date) {
@@ -299,7 +319,7 @@ export default function UploadReceiptScreen() {
                 </View>
 
                 <Pressable
-                  onPress={() => setDatePickerForId(item.id)}
+                  onPress={() => openDatePicker(item.id)}
                   disabled={!item.selected}
                   accessibilityRole="button"
                   accessibilityLabel={`${item.name} için son kullanma tarihi ${
@@ -418,7 +438,7 @@ export default function UploadReceiptScreen() {
       </ScrollView>
 
       <Modal
-        visible={!!editingItem}
+        visible={Platform.OS === "ios" && !!editingItem}
         transparent
         animationType="fade"
         onRequestClose={() => setDatePickerForId(null)}>
