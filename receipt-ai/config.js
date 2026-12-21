@@ -105,6 +105,18 @@ module.exports = {
   // AI_MODEL_CHAIN'i kullanmalı.
   AI_MODEL: modelChain[0],
   AI_MODEL_CHAIN: modelChain,
+  // Model zincirinin TOPLAM süre bütçesi (ms) — bkz. services/aiModelFallback.js.
+  // Her model kendi zaman aşımına kadar beklenirse, art arda yanıt vermeyen
+  // birkaç model istemcinin 90 sn'lik bekleme süresini aşıyordu: uygulama
+  // "zaman aşımı" derken sunucu hâlâ deniyordu. Bütçeler, istemci süresinden
+  // AI dışındaki işler (tarif bağlantısı araması, OCR) için pay bırakır.
+  AI_CHAIN_DEADLINE_MS: {
+    recipes: 75 * 1000,
+    receipt: 70 * 1000,
+    // Raf ömrü tahmini ürün eklemeyi bekletir ve başarısız olursa varsayılan
+    // güne düşer — tek bir zaman aşımından uzun beklemeye değmez.
+    shelfLife: 20 * 1000,
+  },
   // Her AI isteğine eklenen sağlayıcıya özel ek parametreler (ör. Gemini için
   // reasoning_effort) — çağıran servisler isteklerine bunu yayıyor.
   AI_EXTRA_PARAMS: activeAiPreset.extraParams || {},

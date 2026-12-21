@@ -95,7 +95,7 @@ async function generateRecipeSuggestions(prompt) {
     // Sağlayıcıya özel ek parametreler (Gemini için reasoning_effort: "low" —
     // aksi halde "düşünme" aşaması 30-90+ sn sürebiliyor, bkz. config.js).
     ...config.AI_EXTRA_PARAMS,
-  });
+  }, { deadlineMs: config.AI_CHAIN_DEADLINE_MS.recipes });
 
   const content = response.choices[0].message.content;
 

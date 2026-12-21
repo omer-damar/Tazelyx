@@ -40,9 +40,38 @@ function isRetryableWithAnotherModel(error) {
 const QUOTA_COOLDOWN_MS = 60 * 60 * 1000; // 1 saat
 const quotaCooldownUntil = new Map();
 
-async function createChatCompletionWithFallback(client, modelChain, requestOptions) {
+// Kalan süre bundan azsa yeni bir model denemeye değmez: o kadar kısa
+// sürede yanıt vermesi pek olası değil, kullanıcı boşuna bekler.
+const MIN_ATTEMPT_MS = 5 * 1000;
+
+// deadlineMs (isteğe bağlı): zincirin TOPLAM süre bütçesi. Verilirse her
+// deneme yalnızca kalan süre kadar beklenir ve kalan süre MIN_ATTEMPT_MS'nin
+// altına düşünce yeni model denenmez; son gerçek hata fırlatılır (çağıranlar
+// zaman aşımı/kota/5xx hatalarını zaten anlamlı mesajlara çeviriyor).
+async function createChatCompletionWithFallback(
+  client,
+  modelChain,
+  requestOptions,
+  { deadlineMs } = {}
+) {
   let lastError;
   const now = Date.now();
+  const startedAt = now;
+
+  // İstemcinin kendi zaman aşımı kalan süreden kısaysa o geçerli kalır.
+  function attemptOptions() {
+    if (!deadlineMs) return undefined;
+    const remaining = deadlineMs - (Date.now() - startedAt);
+    return { timeout: Math.max(1, Math.min(remaining, client.timeout ?? remaining)) };
+  }
+
+  function create(model) {
+    const options = attemptOptions();
+    const body = { ...requestOptions, model };
+    return options
+      ? client.chat.completions.create(body, options)
+      : client.chat.completions.create(body);
+  }
 
   for (const model of modelChain) {
     const cooldownExpiresAt = quotaCooldownUntil.get(model);
@@ -54,8 +83,15 @@ async function createChatCompletionWithFallback(client, modelChain, requestOptio
       continue;
     }
 
+    if (lastError && deadlineMs && deadlineMs - (Date.now() - startedAt) < MIN_ATTEMPT_MS) {
+      console.warn(
+        `AI model zincirinin süre bütçesi (${deadlineMs / 1000} sn) doldu, "${model}" ve sonrası denenmiyor`
+      );
+      break;
+    }
+
     try {
-      const result = await client.chat.completions.create({ ...requestOptions, model });
+      const result = await create(model);
       quotaCooldownUntil.delete(model);
       return result;
     } catch (error) {
@@ -79,10 +115,10 @@ async function createChatCompletionWithFallback(client, modelChain, requestOptio
   // zincirdeki ilk modelin cooldown'unu yine de bir kez zorla dener —
   // sessizce "hiçbir şey denemeden" başarısız olmamak için.
   if (!lastError) {
-    return client.chat.completions.create({ ...requestOptions, model: modelChain[0] });
+    return create(modelChain[0]);
   }
 
   throw lastError;
 }
 
-module.exports = { createChatCompletionWithFallback };
+module.exports = { createChatCompletionWithFallback, MIN_ATTEMPT_MS };

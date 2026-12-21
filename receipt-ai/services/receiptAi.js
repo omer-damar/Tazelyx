@@ -96,7 +96,7 @@ async function parseReceiptWithAi(rawText) {
     // bkz. recipeAi.js ve config.js — Gemini'nin uzun "düşünme" aşamasını
     // kısaltıyor.
     ...config.AI_EXTRA_PARAMS,
-  });
+  }, { deadlineMs: config.AI_CHAIN_DEADLINE_MS.receipt });
 
   const content = response.choices[0].message.content;
 

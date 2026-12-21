@@ -46,7 +46,7 @@ async function estimateShelfLifeDaysWithAi(productName) {
       response_format: { type: "json_object" },
       // bkz. recipeAi.js ve config.js
       ...config.AI_EXTRA_PARAMS,
-    });
+    }, { deadlineMs: config.AI_CHAIN_DEADLINE_MS.shelfLife });
 
     const parsed = JSON.parse(response.choices[0].message.content);
     const days = Math.round(Number(parsed.days));

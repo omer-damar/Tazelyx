@@ -148,4 +148,68 @@ describe("createChatCompletionWithFallback", () => {
       }
     });
   });
+
+  describe("zincirin toplam süre bütçesi (deadlineMs)", () => {
+    function timeoutError() {
+      return new OpenAI.APIConnectionTimeoutError({ message: "Request timed out." });
+    }
+
+    it("REGRESSION: bütçe dolunca kalan modeller denenmez ve son gerçek hata fırlatılır", async () => {
+      // Gerçek kullanıcı raporu (Android emülatör, 21.12.2026): üç model art
+      // arda zaman aşımına düşünce toplam süre istemcinin 90 sn'sini aştı.
+      jest.useFakeTimers();
+      try {
+        const lastError = timeoutError();
+        const create = jest.fn(async () => {
+          jest.advanceTimersByTime(60 * 1000); // her deneme 60 sn sürüp düşüyor
+          throw create.mock.calls.length === 1 ? lastError : timeoutError();
+        });
+        const client = { timeout: 45 * 1000, chat: { completions: { create } } };
+
+        await expect(
+          createChatCompletionWithFallback(client, ["dl-a", "dl-b", "dl-c"], {}, { deadlineMs: 62 * 1000 })
+        ).rejects.toBe(lastError);
+        expect(create).toHaveBeenCalledTimes(1);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it("her denemeye yalnızca kalan süre kadar zaman aşımı verir, istemci süresini aşmaz", async () => {
+      jest.useFakeTimers();
+      try {
+        const create = jest.fn(async ({ model }) => {
+          if (model === "dl2-a") {
+            jest.advanceTimersByTime(40 * 1000);
+            throw timeoutError();
+          }
+          return { model, ok: true };
+        });
+        const client = { timeout: 45 * 1000, chat: { completions: { create } } };
+
+        const result = await createChatCompletionWithFallback(
+          client,
+          ["dl2-a", "dl2-b"],
+          {},
+          { deadlineMs: 75 * 1000 }
+        );
+
+        expect(result).toEqual({ model: "dl2-b", ok: true });
+        expect(create.mock.calls[0][1]).toEqual({ timeout: 45 * 1000 });
+        expect(create.mock.calls[1][1]).toEqual({ timeout: 35 * 1000 });
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it("bütçe verilmezse eski davranış sürer: tüm zincir denenir, ek seçenek gönderilmez", async () => {
+      const client = fakeClientThatFailsThenSucceeds({
+        "dl3-a": timeoutError(),
+        "dl3-b": timeoutError(),
+      });
+      const result = await createChatCompletionWithFallback(client, ["dl3-a", "dl3-b", "dl3-c"], {});
+      expect(result).toEqual({ model: "dl3-c", ok: true });
+      expect(client.chat.completions.create.mock.calls[0]).toHaveLength(1);
+    });
+  });
 });
