@@ -40,7 +40,7 @@ const TOKEN_READER_JS = `
   if (location.hash || location.search) { try { history.replaceState(null, '', location.pathname); } catch (e) {} }
 `;
 
-function tokenPageShell({ title, heading, lead, innerHtml, script }) {
+function tokenPageShell({ title, heading, lead, innerHtml, script, nonce }) {
   const name = config.EMAIL_SENDER_NAME;
   return `<!DOCTYPE html>
 <html lang="tr">
@@ -59,7 +59,7 @@ function tokenPageShell({ title, heading, lead, innerHtml, script }) {
     ${innerHtml}
     <div id="msg" role="status" aria-live="polite"></div>
   </div>
-<script>
+<script${nonce ? ` nonce="${nonce}"` : ""}>
 (function () {
 ${TOKEN_READER_JS}
   var msg = document.getElementById('msg');
@@ -81,6 +81,7 @@ ${script}
 // derin bağlantısı (exp://) da duruyor; token'ı sayfanın JS'i bağlantıya ekler.
 function renderResetPasswordPage(res) {
   const html = tokenPageShell({
+    nonce: res.locals?.cspNonce,
     title: "Yeni şifre",
     heading: "Yeni şifreni belirle",
     lead: "En az 8 karakterlik yeni şifreni iki kez gir.",
@@ -133,6 +134,7 @@ function renderResetPasswordPage(res) {
 // e-posta güvenlik tarayıcılarının bağlantıyı önceden açması hesabı onaylamıyor.
 function renderVerifyEmailPage(res) {
   const html = tokenPageShell({
+    nonce: res.locals?.cspNonce,
     title: "E-posta onayı",
     heading: "E-postanı onayla",
     lead: "Hesabını etkinleştirmek için aşağıdaki düğmeye bas.",

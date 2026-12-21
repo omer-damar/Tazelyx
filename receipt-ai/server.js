@@ -16,6 +16,13 @@ if (jwtSecret.length < 32 || jwtSecret === "change-this-to-a-long-random-string"
   process.exit(1);
 }
 
+// Bulutta MONGO_URI unutulursa sunucu sessizce localhost'a bağlanmaya
+// çalışıp her istekte zaman aşımına düşerdi; üretimde açıkça zorunlu.
+if (process.env.NODE_ENV === "production" && !process.env.MONGO_URI) {
+  console.error("Üretim ortamında MONGO_URI tanımlanmalı (ör. MongoDB Atlas bağlantı adresi).");
+  process.exit(1);
+}
+
 // Bağlantı adresi ve port .env dosyasından okunur; tanımlı değilse yerel
 // geliştirme için makul bir varsayılana düşülür.
 const MONGO_URI =

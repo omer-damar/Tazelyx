@@ -139,6 +139,13 @@ module.exports = {
 
   EMAIL_USER: process.env.EMAIL_USER,
   EMAIL_APP_PASSWORD: process.env.EMAIL_APP_PASSWORD,
+  // Bulutta (ör. Render'ın ücretsiz planı) giden SMTP bağlantıları engelli
+  // olduğundan Gmail SMTP çalışmaz. BREVO_API_KEY tanımlıysa e-postalar
+  // Brevo'nun HTTPS API'si üzerinden gönderilir; tanımlı değilse yerelde
+  // olduğu gibi Gmail SMTP kullanılır (bkz. services/email.js).
+  // EMAIL_FROM, Brevo'da doğrulanmış gönderen adresi olmalı.
+  BREVO_API_KEY: process.env.BREVO_API_KEY,
+  EMAIL_FROM: process.env.EMAIL_FROM || process.env.EMAIL_USER,
   // Giden e-postalarda gösterilen gönderen adı — kişisel/proje adı değil,
   // markanın kendisi ("Tazelyx") olsun diye ayrı bir config değeri.
   EMAIL_SENDER_NAME: process.env.EMAIL_SENDER_NAME || "Tazelyx",
@@ -148,6 +155,15 @@ module.exports = {
   // arama) bu projenin ölçeği için yeterli olmalı. Anahtar yoksa özellik
   // sessizce devre dışı kalır (tarifler linksiz gösterilir, hata vermez).
   TAVILY_API_KEY: process.env.TAVILY_API_KEY,
+
+  // Kullanıcı başına istek sınırları: OCR ve AI çağrıları ücretli/kotalı
+  // dış servislere gidiyor. Sunucu internete açıldığında tek bir hesabın
+  // (ya da çalınmış bir token'ın) bu kotaları tüketmesini engeller. Normal
+  // kullanımda (günde birkaç fiş, birkaç tarif isteği) hiç devreye girmez.
+  USER_RATE_LIMITS: {
+    receiptUpload: { windowMs: 60 * 60 * 1000, max: 20 },
+    recipeSuggest: { windowMs: 60 * 60 * 1000, max: 15 },
+  },
 
   // İsraf Skoru: üstel-sönümlü ağırlıklı oran modelinin sönüm katsayısı
   // (~15 günlük yarı ömre denk geliyor) — bkz. services/wasteScore.js

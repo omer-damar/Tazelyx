@@ -8,8 +8,15 @@ const {
 const { getUsableForRecipeProducts } = require("../services/productQueries");
 const { findRelatedRealRecipe } = require("../services/recipeSearch");
 const { safeErrorDetail } = require("../utils/errorResponse");
+const { userRateLimit } = require("../middleware/userRateLimit");
+const config = require("../config");
 
 const router = express.Router();
+
+const recipeSuggestLimiter = userRateLimit({
+  ...config.USER_RATE_LIMITS.recipeSuggest,
+  message: "Kısa sürede çok fazla tarif önerisi istedin. Lütfen biraz sonra tekrar dene.",
+});
 
 function buildRecipePrompt(products) {
   const now = new Date();
@@ -83,7 +90,7 @@ Cevabın SADECE JSON formatında olsun, başka hiçbir açıklama ekleme. Tam ol
 `;
 }
 
-router.get("/suggest", async (req, res) => {
+router.get("/suggest", recipeSuggestLimiter, async (req, res) => {
   try {
     const products = await getUsableForRecipeProducts(req.userId);
 

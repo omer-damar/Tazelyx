@@ -1,6 +1,8 @@
 const path = require("path");
+const crypto = require("crypto");
 const express = require("express");
 const cors = require("cors");
+const helmet = require("helmet");
 
 const authRoute = require("./routes/auth");
 const uploadRoute = require("./routes/upload");
@@ -20,6 +22,39 @@ const { safeErrorDetail } = require("./utils/errorResponse");
 // gerçek bir port dinlemeden istek gönderebiliyor. Gerçek süreç başlatma
 // (dotenv, mongoose.connect, app.listen) server.js'te.
 const app = express();
+
+// Bulutta (Render vb.) uygulama bir ters vekil sunucunun arkasında çalışır;
+// istemcinin gerçek IP'si X-Forwarded-For başlığında gelir. Bu ayar
+// olmazsa IP'ye göre istek sınırlayıcı (giriş/kayıt) herkesi vekilin tek
+// IP'si sanıp hepsini birlikte sınırlar. Yerelde vekil olmadığı için
+// tanımsız bırakılır; bulutta TRUST_PROXY=1 (önde tek vekil var) verilir.
+if (process.env.TRUST_PROXY) {
+  const hops = Number(process.env.TRUST_PROXY);
+  app.set("trust proxy", Number.isInteger(hops) ? hops : process.env.TRUST_PROXY);
+}
+
+// Güvenlik başlıkları (helmet). E-posta bağlantılarının açtığı HTML
+// sayfalarındaki satır içi <script>, her yanıt için üretilen tek kullanımlık
+// bir "nonce" ile izinli; başka hiçbir satır içi betik çalışamaz (bkz.
+// services/htmlPage.js). Logo, e-postalarda başka sitelerden gösterilebilsin
+// diye çapraz kaynak kullanımına açık.
+app.use((req, res, next) => {
+  res.locals.cspNonce = crypto.randomBytes(16).toString("base64");
+  next();
+});
+app.use(
+  helmet({
+    contentSecurityPolicy: {
+      directives: {
+        scriptSrc: ["'self'", (req, res) => `'nonce-${res.locals.cspNonce}'`],
+        // Yerelde sunucu düz HTTP üzerinden çalışıyor; bu kural açık olsaydı
+        // tarayıcı sayfanın kendi isteklerini https'e çevirip bozardı.
+        upgradeInsecureRequests: null,
+      },
+    },
+    crossOriginResourcePolicy: { policy: "cross-origin" },
+  })
+);
 
 // Mobil istemci (Expo Go / React Native) bir tarayıcı değil, isteklerinde
 // Origin başlığı hiç göndermiyor — bu yüzden origin `undefined` olan

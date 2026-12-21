@@ -1,0 +1,46 @@
+# Render "Blueprint" tanımı: Render panelinde New > Blueprint ile bu repo
+# seçildiğinde backend (receipt-ai) bu ayarlarla kurulur. Gizli değerler
+# (sync: false) burada YOK; Render kurulum sırasında panelde ister.
+services:
+  - type: web
+    name: tazelyx-api
+    runtime: node
+    plan: free
+    # Kullanıcı verisi AB'de kalsın diye Frankfurt (MongoDB Atlas kümesi de AB'de açılmalı).
+    region: frankfurt
+    branch: master
+    rootDir: receipt-ai
+    buildCommand: npm ci --omit=dev
+    startCommand: node server.js
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: NODE_ENV
+        value: production
+      # Render'da istek önce tek bir vekil sunucudan geçer (bkz. app.js).
+      - key: TRUST_PROXY
+        value: "1"
+      # Render uzun, rastgele bir değer üretir; kimse bilmez, değiştirmek gerekmez.
+      - key: JWT_SECRET
+        generateValue: true
+      - key: MONGO_URI
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: TAVILY_API_KEY
+        sync: false
+      - key: BREVO_API_KEY
+        sync: false
+      - key: EMAIL_FROM
+        sync: false
+      - key: EMAIL_SENDER_NAME
+        value: Tazelyx
+      # Servisin Render'daki https adresi (ör. https://tazelyx-api.onrender.com);
+      # e-postalardaki bağlantılar ve logo bu adresi kullanır.
+      - key: APP_BASE_URL
+        sync: false
+      # Google Vision servis hesabı JSON'u Render'da "Secret File" olarak
+      # google-vision.json adıyla eklenir; Render onu bu yola koyar.
+      - key: GOOGLE_APPLICATION_CREDENTIALS
+        value: /etc/secrets/google-vision.json

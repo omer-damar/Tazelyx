@@ -10,13 +10,25 @@ const UploadedReceipt = require("../models/UploadedReceipt");
 const { cleanDisplayName } = require("../services/shelfLife");
 const { normalizeUnit } = require("../services/productValidation");
 const { safeErrorDetail } = require("../utils/errorResponse");
+const { userRateLimit } = require("../middleware/userRateLimit");
 const config = require("../config");
 
 const router = express.Router();
 
+// Yüklenen fiş geçici olarak burada tutulur ve işlendikten sonra silinir.
+// Klasör depoda yok (.gitignore); bulutta temiz bir kurulumda multer onu
+// kendisi oluşturmadığı için ilk yükleme ENOENT ile düşerdi.
+const UPLOAD_DIR = path.join(__dirname, "..", "uploads");
+fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+
+const receiptUploadLimiter = userRateLimit({
+  ...config.USER_RATE_LIMITS.receiptUpload,
+  message: "Kısa sürede çok fazla fiş yükledin. Lütfen biraz sonra tekrar dene.",
+});
+
 const storage = multer.diskStorage({
   destination: function (req, file, cb) {
-    cb(null, "uploads/");
+    cb(null, UPLOAD_DIR);
   },
   filename: function (req, file, cb) {
     // Date.now() + randomUUID: yalnızca Date.now() kullanmak, aynı
@@ -45,7 +57,7 @@ const upload = multer({
   },
 });
 
-router.post("/upload", (req, res) => {
+router.post("/upload", receiptUploadLimiter, (req, res) => {
   upload.single("receipt")(req, res, async function (err) {
     if (err) {
       return res.status(400).json({
