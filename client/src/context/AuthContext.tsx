@@ -3,9 +3,14 @@ import { createContext, useContext, useEffect, useState, type PropsWithChildren 
 
 import type { AuthUser } from "@/lib/api";
 import { setUnauthorizedHandler } from "@/lib/api";
+import { setApiBaseUrlOverride } from "@/lib/config";
 
 const TOKEN_KEY = "tazelyx_auth_token";
 const USER_KEY = "tazelyx_auth_user";
+// Giriş ekranındaki "Sunucu adresi" alanından kaydedilen API taban adresi
+// (bkz. app/(auth)/server.tsx). Oturum bilgisinden önce yüklenir ki ilk
+// istek de doğru sunucuya gitsin.
+export const SERVER_URL_KEY = "tazelyx_server_url";
 
 type AuthContextValue = {
   token: string | null;
@@ -40,10 +45,13 @@ export function AuthProvider({ children }: PropsWithChildren) {
   // cihazın güvenli deposuna (SecureStore) bakıyoruz.
   useEffect(() => {
     (async () => {
-      const [storedToken, storedUser] = await Promise.all([
+      const [storedToken, storedUser, storedServerUrl] = await Promise.all([
         SecureStore.getItemAsync(TOKEN_KEY),
         SecureStore.getItemAsync(USER_KEY),
+        SecureStore.getItemAsync(SERVER_URL_KEY),
       ]);
+
+      setApiBaseUrlOverride(storedServerUrl);
 
       setToken(storedToken);
       setUser(storedUser ? JSON.parse(storedUser) : null);

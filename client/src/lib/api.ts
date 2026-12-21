@@ -1,6 +1,6 @@
 import { File } from "expo-file-system";
 
-import { API_BASE_URL } from "./config";
+import { getApiBaseUrl } from "./config";
 
 export class ApiError extends Error {
   status: number;
@@ -71,7 +71,7 @@ async function apiRequest<T>(
 
   let response: Response;
   try {
-    response = await fetch(`${API_BASE_URL}${path}`, {
+    response = await fetch(`${getApiBaseUrl()}${path}`, {
       method,
       headers: {
         ...(formData ? {} : { "Content-Type": "application/json" }),
@@ -103,6 +103,25 @@ async function apiRequest<T>(
   }
 
   return data as T;
+}
+
+// Sunucu adresi ekranı: verilen adresin gerçekten Tazelyx backend'i olduğunu
+// /health ucunun yanıtındaki servis adıyla doğrular. Yanlış bir adres
+// kaydedilmesin ve oturum bilgileri başka bir sunucuya gitmesin diye adres
+// ancak bu kontrol geçerse kaydedilir.
+export async function checkServer(apiBaseUrl: string, timeoutMs = 6000): Promise<boolean> {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetch(`${apiBaseUrl}/health`, { signal: controller.signal });
+    if (!response.ok) return false;
+    const data = await response.json().catch(() => ({}));
+    return data?.service === "akilli-kiler-api";
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timeoutId);
+  }
 }
 
 export type AuthUser = {

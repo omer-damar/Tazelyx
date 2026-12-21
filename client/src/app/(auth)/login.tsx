@@ -1,6 +1,6 @@
 import { Image } from "expo-image";
-import { Link, router } from "expo-router";
-import { useEffect, useRef, useState } from "react";
+import { Link, router, useFocusEffect } from "expo-router";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -13,6 +13,8 @@ import {
 import { AuthBackground } from "@/components/AuthBackground";
 import { useAuth } from "@/context/AuthContext";
 import { ApiError, loginUser } from "@/lib/api";
+import { CAN_EDIT_SERVER_ADDRESS, getApiBaseUrl } from "@/lib/config";
+import { describeServerAddress } from "@/lib/serverAddress";
 
 export default function LoginScreen() {
   const { signIn, sessionExpiredMessage, clearSessionExpiredMessage } = useAuth();
@@ -23,6 +25,14 @@ export default function LoginScreen() {
   const [needsVerification, setNeedsVerification] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const passwordInputRef = useRef<TextInputInstance>(null);
+  // Sunucu adresi ekranından dönünce güncel adresi göstermek için her
+  // odaklanmada yeniden okunur.
+  const [serverLabel, setServerLabel] = useState(() => describeServerAddress(getApiBaseUrl()));
+  useFocusEffect(
+    useCallback(() => {
+      setServerLabel(describeServerAddress(getApiBaseUrl()));
+    }, [])
+  );
 
   // Bu ekrandan ayrılınca (başarılı girişten sonra ya da kayıt/şifremi
   // unuttum'a geçilince) mesajı temizle — sonraki normal ziyaretlerde
@@ -145,6 +155,16 @@ export default function LoginScreen() {
               <Text className="text-brand-teal font-semibold">Kayıt ol</Text>
             </Link>
           </View>
+
+          {CAN_EDIT_SERVER_ADDRESS ? (
+            <Link href="/(auth)/server" asChild>
+              <Pressable accessibilityRole="button" className="items-center mt-2 py-2">
+                <Text className="text-slate-500 text-xs">
+                  Sunucu: {serverLabel} · Değiştir
+                </Text>
+              </Pressable>
+            </Link>
+          ) : null}
         </View>
     </AuthBackground>
   );

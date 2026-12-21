@@ -1,19 +1,22 @@
 import Constants from "expo-constants";
 
 // Backend'in dinlediği port (receipt-ai/server.js).
-const API_PORT = 4000;
+export const API_PORT = 4000;
 
 // Telefon (Expo Go) ile bilgisayar aynı ağda olmalıdır; "localhost" telefondan
 // bilgisayara değil telefonun kendisine işaret eder. Bu yüzden adres kaynak
 // koda yazılmaz, çalışma anında belirlenir:
-//   1. EXPO_PUBLIC_API_URL tanımlıysa (client/.env.local) o kullanılır,
+//   0. Kullanıcı giriş ekranından bir sunucu adresi kaydettiyse o kullanılır
+//      (yalnızca kurulu uygulamada; Expo Go'da bu alan görünmez). Ağ değişince
+//      uygulamayı yeniden derlemeden adresi güncellemeyi sağlar.
+//   1. EXPO_PUBLIC_API_URL tanımlıysa (client/.env.local veya derleme anında
+//      verilen ortam değişkeni) o kullanılır,
 //      örn. EXPO_PUBLIC_API_URL=http://<bilgisayarın-yerel-IP'si>:4000/api
-//      (tünel kullanırken veya Metro'dan farklı bir makinedeki backend için).
 //   2. Aksi hâlde Metro'nun telefona verdiği adres (Expo Go'nun QR ile bağlandığı
 //      bilgisayar) kullanılır; backend aynı bilgisayarda çalıştığı için ağ
 //      değişse bile elle bir şey güncellemek gerekmez.
 //   3. Hiçbiri yoksa localhost (yalnızca emülatör/web için anlamlıdır).
-function resolveApiBaseUrl(): string {
+function resolveDefaultApiBaseUrl(): string {
   const fromEnv = process.env.EXPO_PUBLIC_API_URL;
   if (fromEnv) return fromEnv;
 
@@ -21,4 +24,22 @@ function resolveApiBaseUrl(): string {
   return `http://${metroHost || "localhost"}:${API_PORT}/api`;
 }
 
-export const API_BASE_URL = resolveApiBaseUrl();
+export const DEFAULT_API_BASE_URL = resolveDefaultApiBaseUrl();
+
+let apiBaseUrlOverride: string | null = null;
+
+export function setApiBaseUrlOverride(url: string | null) {
+  apiBaseUrlOverride = url;
+}
+
+export function getApiBaseUrlOverride(): string | null {
+  return apiBaseUrlOverride;
+}
+
+export function getApiBaseUrl(): string {
+  return apiBaseUrlOverride ?? DEFAULT_API_BASE_URL;
+}
+
+// Expo Go içinde adres Metro'dan otomatik bulunduğu için sunucu adresi alanı
+// yalnızca kurulu (bağımsız) uygulamada gösterilir.
+export const CAN_EDIT_SERVER_ADDRESS = Constants.executionEnvironment !== "storeClient";

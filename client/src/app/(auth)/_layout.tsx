@@ -8,6 +8,7 @@ export default function AuthLayout() {
       <Stack.Screen name="register" />
       <Stack.Screen name="verify-pending" />
       <Stack.Screen name="forgot-password" />
+      <Stack.Screen name="server" />
     </Stack>
   );
 }
