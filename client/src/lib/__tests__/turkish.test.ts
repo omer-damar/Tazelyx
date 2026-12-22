@@ -1,4 +1,4 @@
-import { mentionsAsWord, toAsciiLower } from "../turkish";
+import { ingredientMatchesProductName, mentionsAsWord, toAsciiLower } from "../turkish";
 
 // Bu proje daha önce düz .toLowerCase() yüzünden gerçek hatalar yaşadı
 // (Türkçe "İ"/"I" davranışı). Bu testler o davranışı sabitler.
@@ -64,5 +64,23 @@ describe("mentionsAsWord", () => {
 
   it("eksik olarak satırın kendisi verildiyse onu da bulur", () => {
     expect(mentionsAsWord("2 yemek kaşığı bal", "2 yemek kaşığı bal")).toBe(true);
+  });
+});
+
+describe("ingredientMatchesProductName", () => {
+  it("ürün adı satırda geçiyorsa eşleşir", () => {
+    expect(ingredientMatchesProductName("1 su bardağı süt", "süt")).toBe(true);
+    expect(ingredientMatchesProductName("2 yumurta sarısı", "yumurta")).toBe(true);
+  });
+
+  it("kısa malzeme adı markalı ürün adında geçiyorsa eşleşir", () => {
+    expect(ingredientMatchesProductName("Süt", "Pınar yarım yağlı süt")).toBe(true);
+    expect(ingredientMatchesProductName("salça", "domates salçası")).toBe(true);
+  });
+
+  it("su, süt ile; tuz, tuzlu fıstık ile eşleşmez", () => {
+    expect(ingredientMatchesProductName("Su", "süt")).toBe(false);
+    expect(ingredientMatchesProductName("Su", "Pınar yarım yağlı süt")).toBe(false);
+    expect(ingredientMatchesProductName("Tuz", "tuzlu fıstık")).toBe(false);
   });
 });

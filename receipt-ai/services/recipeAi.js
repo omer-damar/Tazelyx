@@ -200,6 +200,19 @@ function nameAppearsAsWholeWordWithSuffixTolerance(text, name) {
   return new RegExp(`\\b${escapeRegExp(name)}\\w{0,${SUFFIX_TOLERANCE}}\\b`).test(text);
 }
 
+// Ters yön: kısa malzeme adı ("salça") ÜRÜN ADININ içinde aranırken yalnızca
+// iyelik/belirtme eki kabul edilir ("domates salçası", "maden suyu"), her
+// 2 harflik uzantı değil. Gerçek olay (22.12.2026): "Su" malzemesi kilerdeki
+// "süt" ile eşleşti (su + "t"); tarif kartı sütü kurtardığını söyledi ve
+// "Bu tarifi yaptım" süt düşmeyi önerebiliyordu. Aynı açık "tuz" → "tuzlu
+// fıstık", "un" → "unlu mamul" için de vardı. (Metin ASCII'ye indirilmiş
+// olduğundan ı/i ve u/ü aynı harf.)
+const POSSESSIVE_SUFFIX = "(?:s?[iu]|y[iu])?";
+
+function nameAppearsInProductName(normalizedProductName, name) {
+  return new RegExp(`\\b${escapeRegExp(name)}${POSSESSIVE_SUFFIX}\\b`).test(normalizedProductName);
+}
+
 // Malzeme satırının başındaki miktar/ölçü kısmını ve parantez içi notları
 // atıp asıl malzeme adını bırakır: "2 adet yumurta" -> "yumurta",
 // "1 yemek kaşığı tereyağı" -> "tereyagi", "200 g un, elenmiş" -> "un".
@@ -285,8 +298,8 @@ function ingredientIsAvailable(ingredientText, normalizedProductNames) {
   // ("domates salçası"), AI'nın yazdığı malzemeler ise genelde kısa/jenerik
   // terimler ("salça") — ters yön olmadan kilerde gayet mevcut bir ürün bile
   // tarifi elemeye yetiyordu (bkz. kullanıcı raporu, gerçek cihazda "uygun
-  // tarif bulunamadı"). Tam kelime + ek toleransı zaten "su" → "sucuk" gibi
-  // asılsız alt-dize eşleşmelerini önlüyor, iki yönü birden açmak güvenli.
+  // tarif bulunamadı"). Tam kelime + (ters yönde yalnızca iyelik eki) "su" →
+  // "sucuk"/"süt" gibi asılsız eşleşmeleri önlüyor, iki yönü birden açmak güvenli.
   return normalizedProductNames.some((productName) =>
     ingredientMatchesProduct(ingredientText, productName)
   );
@@ -340,7 +353,7 @@ function ingredientMatchesProduct(ingredientText, normalizedProductName) {
   return candidates.some(
     (candidate) =>
       nameAppearsAsWholeWordWithSuffixTolerance(candidate, normalizedProductName) ||
-      nameAppearsAsWholeWordWithSuffixTolerance(normalizedProductName, candidate)
+      nameAppearsInProductName(normalizedProductName, candidate)
   );
 }
 
@@ -350,7 +363,7 @@ function mentions(text, name) {
   if (!a || !b) return false;
   return (
     nameAppearsAsWholeWordWithSuffixTolerance(a, b) ||
-    nameAppearsAsWholeWordWithSuffixTolerance(b, a)
+    nameAppearsInProductName(b, a)
   );
 }
 

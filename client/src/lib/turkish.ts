@@ -33,3 +33,24 @@ export function mentionsAsWord(text: string, name: string) {
     toAsciiLower(text)
   );
 }
+
+// Ters yön için: kısa bir ad ("salça") ürün adının içinde yalnızca iyelik/
+// belirtme ekiyle aranır ("domates salçası", "maden suyu"); "su" → "süt",
+// "tuz" → "tuzlu fıstık" eşleşmez. Sunucudaki POSSESSIVE_SUFFIX ile aynı kural
+// (receipt-ai/services/recipeAi.js).
+const POSSESSIVE_SUFFIX = "(?:s?[iu]|y[iu])?";
+
+function productNameContains(productName: string, name: string) {
+  const normalizedName = toAsciiLower(name).trim();
+  if (!normalizedName) return false;
+  return new RegExp(`\\b${escapeRegExp(normalizedName)}${POSSESSIVE_SUFFIX}\\b`).test(
+    toAsciiLower(productName)
+  );
+}
+
+// Bir tarif malzeme satırı kilerdeki bir ürüne karşılık geliyor mu: ürün adı
+// satırda kelime olarak geçiyor ("1 su bardağı süt" ↔ "süt") ya da satırın
+// kendisi ürün adının içinde geçiyor ("Süt" ↔ "Pınar yarım yağlı süt").
+export function ingredientMatchesProductName(ingredient: string, productName: string) {
+  return mentionsAsWord(ingredient, productName) || productNameContains(productName, ingredient);
+}

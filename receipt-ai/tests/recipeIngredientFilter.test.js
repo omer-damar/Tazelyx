@@ -9,7 +9,9 @@ const {
   coreIngredientName,
   missingIngredientLabel,
   filterRecipesToAvailableIngredients,
+  ingredientMatchesProduct,
 } = require("../services/recipeAi");
+const { normalizeProductName } = require("../services/shelfLife");
 
 /** Minimal recipe shaped like the validated AI payload. */
 const recipe = (title, ingredients) => ({
@@ -266,5 +268,24 @@ describe("bir ürünün parçası olan malzemeler ve eş anlamlı adlar", () => 
   it("parça kelimesi atılınca kalan ad kilerde yoksa yine eksik sayılır", () => {
     expect(filter([recipe("Tarif", ["200 ml maden suyu"])], ["Limon"])).toHaveLength(0);
     expect(filter([recipe("Tarif", ["2 yumurta sarısı"])], ["Limon"])).toHaveLength(0);
+  });
+});
+
+describe("ters yönde yalnızca iyelik eki (su ↔ süt olayı)", () => {
+  const match = (ingredient, product) =>
+    ingredientMatchesProduct(ingredient, normalizeProductName(product));
+
+  it("kısa malzeme adı, ürün adında başka bir kelimenin başı olarak eşleşmez", () => {
+    expect(match("Su", "süt")).toBe(false);
+    expect(match("1 su bardağı su", "Pınar yarım yağlı süt")).toBe(false);
+    expect(match("Tuz", "tuzlu fıstık")).toBe(false);
+    expect(match("un", "unlu mamul")).toBe(false);
+  });
+
+  it("iyelik ekli ürün adları ve markalı ürünler eşleşmeye devam eder", () => {
+    expect(match("2 yemek kaşığı salça", "domates salçası")).toBe(true);
+    expect(match("200 ml maden suyu", "maden suyu")).toBe(true);
+    expect(match("1 su bardağı süt", "Pınar yarım yağlı süt")).toBe(true);
+    expect(match("1 limonun suyu", "limon")).toBe(true);
   });
 });

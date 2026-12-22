@@ -36,23 +36,19 @@ import {
   strictShortfallMessage,
   type RecipeOptions,
 } from "@/lib/recipeOptions";
-import { mentionsAsWord, toAsciiLower } from "@/lib/turkish";
+import { ingredientMatchesProductName, mentionsAsWord } from "@/lib/turkish";
 
 // Bu tarifin, kilerdeki HANGİ ürünün bozulmasını önlemeye yardımcı olduğunu
 // bulur — prioritizedProducts backend'de zaten aciliyete göre (en az gün
 // kalan önce) sıralı geliyor, bu yüzden tarifin malzemeleriyle eşleşen İLK
 // ürün, o tarif için en acil/en anlamlı olanı.
+// Düz alt dize araması yanlış eşleşiyordu: "Su" malzemesi kilerdeki "süt"ü
+// kurtarıyor görünüyordu (22.12.2026).
 function findUrgentIngredient(recipe: Recipe, prioritizedProducts: PrioritizedProduct[]) {
-  const normalizedIngredients = recipe.ingredients.map(toAsciiLower);
-
   return (
-    prioritizedProducts.find((product) => {
-      const normalizedProduct = toAsciiLower(product.name);
-      return normalizedIngredients.some(
-        (ingredient) =>
-          ingredient.includes(normalizedProduct) || normalizedProduct.includes(ingredient)
-      );
-    }) ?? null
+    prioritizedProducts.find((product) =>
+      recipe.ingredients.some((ingredient) => ingredientMatchesProductName(ingredient, product.name))
+    ) ?? null
   );
 }
 
