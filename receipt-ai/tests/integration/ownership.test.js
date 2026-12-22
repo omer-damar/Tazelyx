@@ -344,7 +344,24 @@ describe("password reset: browser form and flow", () => {
     expect(res.text).toContain('id="f"'); // form
     expect(res.text).toContain("location.hash"); // token fragment'tan okunuyor
     expect(res.text).toContain("history.replaceState"); // ve adres çubuğundan siliniyor
-    expect(res.text).toContain("exp://"); // uygulamada aç bağlantısı da duruyor
+    // "uygulamada aç" bağlantısı: varsayılan olarak kurulu uygulamanın adresi
+    expect(res.text).toContain('"tazelyx://"');
+    expect(res.text).toContain("reset-password?token=");
+  });
+
+  it("uses the Expo Go address for the app link when EXPO_APP_URL is set", () => {
+    const saved = process.env.EXPO_APP_URL;
+    process.env.EXPO_APP_URL = "exp://192.0.2.10:8081/";
+    try {
+      let base;
+      jest.isolateModules(() => {
+        base = require("../../config").APP_LINK_BASE;
+      });
+      expect(base).toBe("exp://192.0.2.10:8081/--/");
+    } finally {
+      if (saved === undefined) delete process.env.EXPO_APP_URL;
+      else process.env.EXPO_APP_URL = saved;
+    }
   });
 
   it("never echoes a token from the query string into the page", async () => {

@@ -170,13 +170,14 @@ module.exports = {
   // onaylanıyor).
   APP_BASE_URL: process.env.APP_BASE_URL || `http://localhost:${process.env.PORT || 4000}`,
 
-  // Şifre sıfırlama linki ise gerçek bir form gerektiriyor (yeni şifreyi
-  // girmek için), bu yüzden backend'e değil doğrudan Expo Go'da çalışan
-  // uygulamaya (client/src/app/(auth)/reset-password.tsx) yönlendiriliyor.
-  // "exp://<lan-ip>:8081" — Metro'nun QR ile bağlanmakta kullanılan aynı
-  // adresi (bkz. client tarafındaki API_BASE_URL) — Wi-Fi ağı değişirse
-  // burası da güncellenmeli.
-  EXPO_APP_URL: process.env.EXPO_APP_URL || "exp://localhost:8081",
+  // Şifre sıfırlama sayfasındaki "uygulamada aç" bağlantısının başı
+  // (client/src/app/reset-password.tsx ekranını açar). Varsayılan, kurulu
+  // uygulamanın kendi adresi (app.json'daki "scheme": tazelyx://). Expo Go
+  // ile geliştirirken EXPO_APP_URL=exp://<bilgisayarın-yerel-IP'si>:8081
+  // verilirse Expo Go'nun "/--/" yolu kullanılır.
+  APP_LINK_BASE: process.env.EXPO_APP_URL
+    ? `${process.env.EXPO_APP_URL.replace(/\/+$/, "")}/--/`
+    : "tazelyx://",
   EMAIL_TOKEN_EXPIRES_MS: 24 * 60 * 60 * 1000, // 24 saat
   PASSWORD_RESET_TOKEN_EXPIRES_MS: 60 * 60 * 1000, // 1 saat
 

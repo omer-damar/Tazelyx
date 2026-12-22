@@ -78,7 +78,9 @@ ${script}
 }
 
 // Şifre sıfırlama formu. Telefonda uygulamayı tercih edenler için "uygulamada aç"
-// derin bağlantısı (exp://) da duruyor; token'ı sayfanın JS'i bağlantıya ekler.
+// derin bağlantısı da duruyor (kurulu uygulamada tazelyx://, Expo Go'da exp://
+// — bkz. config.APP_LINK_BASE); token'ı sayfanın JS'i bağlantıya ekler.
+// Bağlantı yalnızca telefonda gösterilir: bilgisayarda açacak uygulama yok.
 function renderResetPasswordPage(res) {
   const html = tokenPageShell({
     nonce: res.locals?.cspNonce,
@@ -93,13 +95,14 @@ function renderResetPasswordPage(res) {
     </form>
     <a class="app" id="app" href="#" style="display:none">Bunun yerine telefondaki uygulamada aç</a>`,
     script: `
-  var EXPO_URL = ${JSON.stringify(config.EXPO_APP_URL)};
+  var APP_LINK_BASE = ${JSON.stringify(config.APP_LINK_BASE)};
+  var ON_PHONE = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
   var f = document.getElementById('f'), p1 = document.getElementById('p1'), p2 = document.getElementById('p2'), btn = document.getElementById('btn');
   if (!TOKEN) {
     badLink('Bu şifre sıfırlama bağlantısı eksik veya bozuk görünüyor. Mailin içindeki düğmeyi yeniden dene ya da uygulamadan yeni bir bağlantı iste.');
-  } else {
+  } else if (ON_PHONE) {
     var app = document.getElementById('app');
-    app.href = EXPO_URL + '/--/reset-password?token=' + TOKEN; app.style.display = 'inline-block';
+    app.href = APP_LINK_BASE + 'reset-password?token=' + encodeURIComponent(TOKEN); app.style.display = 'inline-block';
   }
   f.addEventListener('submit', function (e) {
     e.preventDefault();
