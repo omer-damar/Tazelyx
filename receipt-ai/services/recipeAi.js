@@ -82,12 +82,32 @@ function isValidRecipesPayload(payload) {
 //      %25 (küçük değerlerde 60 kcal) farklı olabilir.
 const NUTRITION_LIMITS = { calories: [10, 3000], protein: [0, 250], carbs: [0, 400], fat: [0, 250] };
 
-function sanitizeNutrition(nutrition) {
-  if (!nutrition || typeof nutrition !== "object") return null;
-  const values = {};
+// Modeller sayıyı bazen birimiyle ya da Türkçe ondalıkla yazıyor ("350 kcal",
+// "12,5 g"); bunlar da kabul edilir. Sayı içermeyen metin NaN olur.
+function toNutritionNumber(raw) {
+  if (typeof raw === "number") return raw;
+  if (typeof raw !== "string") return NaN;
+  const match = raw.replace(",", ".").match(/-?\d+(\.\d+)?/);
+  return match ? Number(match[0]) : NaN;
+}
+
+// Besin bölümünün neden gösterilmediğini döndürür (yoksa null). Sunucu logu
+// için: modelin hangi biçimde yanıt verdiğini sonradan görebilmek gerekiyor.
+function nutritionRejectReason(nutrition) {
+  if (!nutrition || typeof nutrition !== "object") return "alan yok";
   for (const [key, [min, max]] of Object.entries(NUTRITION_LIMITS)) {
-    const value = Number(nutrition[key]);
-    if (!Number.isFinite(value) || value < min || value > max) return null;
+    const value = toNutritionNumber(nutrition[key]);
+    if (!Number.isFinite(value)) return `${key} sayı değil`;
+    if (value < min || value > max) return `${key} aralık dışı`;
+  }
+  return null;
+}
+
+function sanitizeNutrition(nutrition) {
+  if (nutritionRejectReason(nutrition)) return null;
+  const values = {};
+  for (const key of Object.keys(NUTRITION_LIMITS)) {
+    const value = toNutritionNumber(nutrition[key]);
     values[key] = key === "calories" ? Math.round(value) : Math.round(value * 10) / 10;
   }
   const fromMacros = 4 * values.protein + 4 * values.carbs + 9 * values.fat;
@@ -130,12 +150,21 @@ async function generateRecipeSuggestions(prompt) {
     throw new InvalidAiResponseError("yanıt geçerli bir JSON değil");
   }
 
+  // Groq'taki gpt-oss-20b nesneyi bazen tek elemanlı bir diziye sarıyor
+  // ([{"recipes": [...]}]); geçerli bir yanıtı bu yüzden reddetmeyelim.
+  if (Array.isArray(parsed) && parsed.length === 1) parsed = parsed[0];
+
   if (!isValidRecipesPayload(parsed)) {
     throw new InvalidAiResponseError("recipes alanı eksik veya beklenen alanları içermiyor");
   }
 
   for (const recipe of parsed.recipes) {
-    recipe.nutrition = sanitizeNutrition(recipe.nutrition);
+    const raw = recipe.nutrition;
+    recipe.nutrition = sanitizeNutrition(raw);
+    if (!recipe.nutrition) {
+      const reason = nutritionRejectReason(raw) || "kalori makrolarla tutarsız";
+      console.warn(`Besin değeri gösterilmeyecek (${reason}): "${recipe.title}" ${JSON.stringify(raw ?? null)}`);
+    }
   }
 
   // Uygulamada "hangi model üretti" notu için (bkz. routes/recipes.js).
