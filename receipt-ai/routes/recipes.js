@@ -24,7 +24,7 @@ const mongoose = require("mongoose");
 const { safeErrorDetail } = require("../utils/errorResponse");
 const { userRateLimit } = require("../middleware/userRateLimit");
 const { dailyLimit } = require("../middleware/dailyLimit");
-const { createDailyQuota } = require("../services/dailyQuota");
+const { createDailyQuota, registerDailyQuota } = require("../services/dailyQuota");
 const config = require("../config");
 
 const router = express.Router();
@@ -35,7 +35,7 @@ const recipeSuggestLimiter = userRateLimit({
 });
 
 const recipeDailyLimit = dailyLimit(
-  createDailyQuota(config.GLOBAL_DAILY_LIMITS.recipeSuggest),
+  registerDailyQuota("recipeSuggest", createDailyQuota(config.GLOBAL_DAILY_LIMITS.recipeSuggest)),
   "Bugünlük tarif önerisi sınırına ulaşıldı. Lütfen yarın tekrar dene."
 );
 

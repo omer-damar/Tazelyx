@@ -89,7 +89,7 @@ async function parseReceiptWithAi(rawText) {
     // yol açar.
     max_tokens: 8000,
     response_format: { type: "json_object" },
-  }, { deadlineMs: config.AI_CHAIN_DEADLINE_MS.receipt });
+  }, { deadlineMs: config.AI_CHAIN_DEADLINE_MS.receipt, service: "receipt" });
 
   const content = response.choices[0].message.content;
 

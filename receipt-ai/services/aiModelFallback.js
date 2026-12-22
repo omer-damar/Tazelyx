@@ -90,8 +90,11 @@ async function createChatCompletionWithFallback(
   client,
   modelChain,
   requestOptions,
-  { deadlineMs, maxAttemptMs } = {}
+  { deadlineMs, maxAttemptMs, trace } = {}
 ) {
+  // trace (isteğe bağlı): yönetim panelindeki AI kullanım kaydı için her
+  // denemenin sonucu buraya eklenir (bkz. createChatCompletionAcrossProviders).
+  const note = (attempt) => trace?.attempts.push({ provider: trace.provider, ...attempt });
   let lastError;
   const now = Date.now();
   const startedAt = now;
@@ -131,6 +134,7 @@ async function createChatCompletionWithFallback(
       console.warn(
         `AI modeli "${model}" kota nedeniyle atlanıyor (yaklaşık ${minutesLeft} dk sonra tekrar denenecek)`
       );
+      note({ model, outcome: "skipped", status: "cooldown" });
       continue;
     }
 
@@ -145,8 +149,10 @@ async function createChatCompletionWithFallback(
       const hasLaterModel = modelChain.slice(index + 1).some((m) => !isCoolingDown(m));
       const result = await create(model, hasLaterModel);
       quotaCooldownUntil.delete(model);
+      note({ model, outcome: "ok" });
       return remember(result, { model });
     } catch (error) {
+      note({ model, outcome: "failed", status: errorStatus(error) });
       if (!isRetryableWithAnotherModel(error)) throw error;
 
       lastError = error;
@@ -167,10 +173,47 @@ async function createChatCompletionWithFallback(
   // zincirdeki ilk modelin cooldown'unu yine de bir kez zorla dener —
   // sessizce "hiçbir şey denemeden" başarısız olmamak için.
   if (!lastError) {
-    return remember(await create(modelChain[0]), { model: modelChain[0] });
+    try {
+      const result = await create(modelChain[0]);
+      note({ model: modelChain[0], outcome: "ok" });
+      return remember(result, { model: modelChain[0] });
+    } catch (error) {
+      note({ model: modelChain[0], outcome: "failed", status: errorStatus(error) });
+      throw error;
+    }
   }
 
   throw lastError;
+}
+
+function errorStatus(error) {
+  return String(error?.status ?? error?.constructor?.name ?? "Error");
+}
+
+// Kota beklemesindeki modeller (panelde "şu an bekleyen modeller").
+// Sunucu belleğinde tutulduğu için sunucu yeniden başlayınca sıfırlanır.
+function getQuotaCooldowns(now = Date.now()) {
+  return [...quotaCooldownUntil.entries()]
+    .filter(([, until]) => until > now)
+    .map(([model, until]) => ({ model, until: new Date(until).toISOString() }));
+}
+
+// AI çağrısı bitince (başarılı ya da değil) çağrılan kayıt fonksiyonu;
+// app.js veritabanına yazan sürümü bağlar. Bağlanmamışsa (birim testleri)
+// hiçbir şey yapılmaz. Kayıt hatası asla AI çağrısını etkilemez.
+let usageRecorder = null;
+
+function setAiUsageRecorder(recorder) {
+  usageRecorder = recorder;
+}
+
+function reportUsage(entry) {
+  if (!usageRecorder) return;
+  try {
+    Promise.resolve(usageRecorder(entry)).catch(() => {});
+  } catch {
+    // yoksay
+  }
 }
 
 function allModelsCoolingDown(modelChain) {
@@ -193,8 +236,38 @@ function allModelsCoolingDown(modelChain) {
 // Arkada yedek sağlayıcı varsa toplam bütçeden ona RESERVE_FOR_NEXT_MS
 // ayrılır (model zincirindeki aynı gerekçe). Bir sağlayıcının bütün modelleri
 // kota cooldown'undaysa ve arkada yedek varsa o sağlayıcı hiç denenmez.
-async function createChatCompletionAcrossProviders(stages, requestOptions, { deadlineMs } = {}) {
+async function createChatCompletionAcrossProviders(
+  stages,
+  requestOptions,
+  { deadlineMs, service = "other" } = {}
+) {
   const startedAt = Date.now();
+  const trace = { provider: null, attempts: [] };
+  try {
+    const result = await runAcrossProviders(stages, requestOptions, deadlineMs, startedAt, trace);
+    const source = getAiSource(result);
+    reportUsage({
+      service,
+      ok: true,
+      provider: source?.provider,
+      model: source?.model,
+      durationMs: Date.now() - startedAt,
+      attempts: trace.attempts,
+    });
+    return result;
+  } catch (error) {
+    reportUsage({
+      service,
+      ok: false,
+      durationMs: Date.now() - startedAt,
+      attempts: trace.attempts,
+      errorKind: errorStatus(error),
+    });
+    throw error;
+  }
+}
+
+async function runAcrossProviders(stages, requestOptions, deadlineMs, startedAt, trace) {
   let lastError;
 
   for (const [index, stage] of stages.entries()) {
@@ -204,8 +277,10 @@ async function createChatCompletionAcrossProviders(stages, requestOptions, { dea
 
     if (hasLaterStage && allModelsCoolingDown(stage.modelChain)) {
       console.warn(`AI sağlayıcısı "${stage.name}" kota nedeniyle atlanıyor, yedeğe geçiliyor`);
+      trace.attempts.push({ provider: stage.name, outcome: "skipped", status: "cooldown" });
       continue;
     }
+    trace.provider = stage.name;
 
     let stageDeadlineMs;
     if (deadlineMs) {
@@ -225,6 +300,7 @@ async function createChatCompletionAcrossProviders(stages, requestOptions, { dea
         {
           deadlineMs: stageDeadlineMs,
           maxAttemptMs: hasLaterStage ? MAX_ATTEMPT_WITH_BACKUP_MS : undefined,
+          trace,
         }
       );
       return remember(result, { provider: stage.name, model: getAiSource(result)?.model });
@@ -245,6 +321,8 @@ module.exports = {
   createChatCompletionAcrossProviders,
   getAiSource,
   formatAiSource,
+  getQuotaCooldowns,
+  setAiUsageRecorder,
   MIN_ATTEMPT_MS,
   RESERVE_FOR_NEXT_MS,
 };

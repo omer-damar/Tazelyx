@@ -538,3 +538,33 @@ export type AdminOverview = {
 export function getAdminOverview(token: string) {
   return apiRequest<AdminOverview>("/admin/overview", { token });
 }
+
+export type AdminAiUsage = {
+  windowDays: number;
+  calls: number;
+  failed: number;
+  failureRate: number | null;
+  backupRate: number | null;
+  avgMs: number | null;
+  byService: { service: "receipt" | "recipes" | "shelfLife"; calls: number; failed: number; avgMs: number | null }[];
+  byModel: { label: string; count: number }[];
+  daily: { date: string; calls: number; failed: number }[];
+  cooldowns: { model: string; until: string }[];
+  dailyQuotas: { name: string; max: number; used: number; remaining: number }[];
+};
+
+export function getAdminAiUsage(token: string) {
+  return apiRequest<AdminAiUsage>("/admin/ai-usage", { token });
+}
+
+export type AdminServerError = {
+  method: string;
+  path: string;
+  status: number;
+  errorName?: string;
+  createdAt: string;
+};
+
+export function getAdminErrors(token: string) {
+  return apiRequest<{ errors: AdminServerError[] }>("/admin/errors", { token });
+}

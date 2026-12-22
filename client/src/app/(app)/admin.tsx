@@ -5,7 +5,24 @@ import { SafeAreaView } from "react-native-safe-area-context";
 
 import { EXPIRING_SOON_DAYS } from "@/components/ExpireBadge";
 import { useAuth } from "@/context/AuthContext";
-import { ApiError, getAdminOverview, type AdminOverview } from "@/lib/api";
+import {
+  ApiError,
+  getAdminAiUsage,
+  getAdminErrors,
+  getAdminOverview,
+  type AdminAiUsage,
+  type AdminOverview,
+  type AdminServerError,
+} from "@/lib/api";
+
+const SERVICE_LABELS: Record<string, string> = {
+  receipt: "Fiş okuma",
+  recipes: "Tarif önerisi",
+  shelfLife: "Raf ömrü tahmini",
+  receiptUpload: "Fiş okuma",
+  recipeSuggest: "Tarif önerisi",
+  shelfLifeAi: "Raf ömrü tahmini",
+};
 
 type StatProps = {
   label: string;
@@ -33,6 +50,151 @@ function Stat({ label, value, hint, icon, color }: StatProps) {
 // Ondalıkları Türkçedeki gibi virgülle göster ("84.6" → "84,6").
 function formatDecimal(value: number) {
   return String(value).replace(".", ",");
+}
+
+function formatSeconds(ms: number | null) {
+  return ms === null ? "—" : `${formatDecimal(Math.round(ms / 100) / 10)} sn`;
+}
+
+function formatClock(iso: string) {
+  return new Date(iso).toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" });
+}
+
+function formatDateTime(iso: string) {
+  return new Date(iso).toLocaleString("tr-TR", {
+    day: "2-digit",
+    month: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+function Card({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <View className="bg-white dark:bg-[#151F2E] rounded-2xl border border-slate-100/80 dark:border-white/10 px-4 py-3 mb-3">
+      <Text className="text-ink dark:text-white text-sm font-semibold mb-2">{title}</Text>
+      {children}
+    </View>
+  );
+}
+
+function Row({ left, right, tone }: { left: string; right: string; tone?: "warn" | "muted" }) {
+  const rightClass =
+    tone === "warn" ? "text-red-500" : tone === "muted" ? "text-slate-400 dark:text-slate-500" : "text-ink dark:text-white";
+  return (
+    <View className="flex-row justify-between items-center py-1">
+      <Text className="text-ink-muted dark:text-slate-300 text-sm flex-1 pr-2" numberOfLines={1}>
+        {left}
+      </Text>
+      <Text className={`text-sm font-medium ${rightClass}`}>{right}</Text>
+    </View>
+  );
+}
+
+function AiSection({ ai }: { ai: AdminAiUsage }) {
+  const totalForModels = ai.byModel.reduce((sum, item) => sum + item.count, 0);
+  return (
+    <>
+      <View className="flex-row flex-wrap justify-between">
+        <Stat label={`AI çağrısı (${ai.windowDays} gün)`} value={ai.calls} icon="sparkles-outline" color="#7C3AED" />
+        <Stat
+          label="Başarısız"
+          value={ai.failureRate === null ? "—" : `%${formatDecimal(ai.failureRate)}`}
+          hint={`${ai.failed} çağrı yanıtsız kaldı`}
+          icon="alert-circle-outline"
+          color="#E11D48"
+        />
+        <Stat label="Ortalama süre" value={formatSeconds(ai.avgMs)} hint="başarılı çağrılar" icon="timer-outline" color="#0284C7" />
+        <Stat
+          label="Yedeğe düşme"
+          value={ai.backupRate === null ? "—" : `%${formatDecimal(ai.backupRate)}`}
+          hint="ilk model yanıt vermedi"
+          icon="swap-horizontal-outline"
+          color="#D97706"
+        />
+      </View>
+
+      <Card title="Servislere göre">
+        {ai.byService.map((item) => (
+          <Row
+            key={item.service}
+            left={SERVICE_LABELS[item.service] ?? item.service}
+            right={
+              item.calls === 0
+                ? "çağrı yok"
+                : `${item.calls} çağrı · ${formatSeconds(item.avgMs)}${item.failed ? ` · ${item.failed} hata` : ""}`
+            }
+            tone={item.calls === 0 ? "muted" : undefined}
+          />
+        ))}
+      </Card>
+
+      <Card title="Yanıtı veren model">
+        {ai.byModel.length === 0 ? (
+          <Text className="text-ink-muted dark:text-slate-400 text-sm">Henüz başarılı çağrı yok.</Text>
+        ) : (
+          ai.byModel.map((item) => (
+            <Row
+              key={item.label}
+              left={item.label}
+              right={`${item.count} · %${formatDecimal(Math.round((item.count / totalForModels) * 1000) / 10)}`}
+            />
+          ))
+        )}
+      </Card>
+
+      <Card title="Bugünkü günlük sınırlar">
+        {ai.dailyQuotas.length === 0 ? (
+          <Text className="text-ink-muted dark:text-slate-400 text-sm">Sunucu açıldığından beri kullanılmadı.</Text>
+        ) : (
+          ai.dailyQuotas.map((quota) => (
+            <Row
+              key={quota.name}
+              left={SERVICE_LABELS[quota.name] ?? quota.name}
+              right={`${quota.used} / ${quota.max}`}
+              tone={quota.remaining === 0 ? "warn" : undefined}
+            />
+          ))
+        )}
+        <Text className="text-slate-400 dark:text-slate-500 text-[11px] mt-1">
+          Sayaçlar sunucu yeniden başlayınca sıfırlanır.
+        </Text>
+      </Card>
+
+      {ai.cooldowns.length > 0 ? (
+        <Card title="Kota nedeniyle bekleyen modeller">
+          {ai.cooldowns.map((item) => (
+            <Row key={item.model} left={item.model} right={`${formatClock(item.until)}'e kadar`} tone="warn" />
+          ))}
+        </Card>
+      ) : null}
+    </>
+  );
+}
+
+function ErrorList({ errors }: { errors: AdminServerError[] }) {
+  return (
+    <Card title="Son sunucu hataları">
+      {errors.length === 0 ? (
+        <Text className="text-ink-muted dark:text-slate-400 text-sm">Kayıtlı hata yok. 🎉</Text>
+      ) : (
+        errors.map((item, index) => (
+          <View key={`${item.createdAt}-${index}`} className="py-1.5 border-b border-slate-100 dark:border-white/5">
+            <View className="flex-row justify-between">
+              <Text className="text-red-500 text-xs font-semibold">
+                {item.status} · {item.method}
+              </Text>
+              <Text className="text-slate-400 dark:text-slate-500 text-xs">{formatDateTime(item.createdAt)}</Text>
+            </View>
+            <Text className="text-ink dark:text-slate-200 text-xs mt-0.5" numberOfLines={1}>
+              {item.path}
+              {item.errorName ? ` — ${item.errorName}` : ""}
+            </Text>
+          </View>
+        ))
+      )}
+    </Card>
+  );
 }
 
 function SectionTitle({ children }: { children: string }) {
@@ -86,13 +248,22 @@ function SignupChart({ days }: { days: AdminOverview["users"]["signupsByDay"] })
 export default function AdminScreen() {
   const { token } = useAuth();
   const [overview, setOverview] = useState<AdminOverview | null>(null);
+  const [aiUsage, setAiUsage] = useState<AdminAiUsage | null>(null);
+  const [serverErrors, setServerErrors] = useState<AdminServerError[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
 
   const load = useCallback(async () => {
     if (!token) return;
     try {
-      setOverview(await getAdminOverview(token));
+      const [nextOverview, nextAi, nextErrors] = await Promise.all([
+        getAdminOverview(token),
+        getAdminAiUsage(token),
+        getAdminErrors(token),
+      ]);
+      setOverview(nextOverview);
+      setAiUsage(nextAi);
+      setServerErrors(nextErrors.errors);
       setError(null);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Yönetim verisi alınamadı.");
@@ -198,6 +369,20 @@ export default function AdminScreen() {
                 color="#6E7A8D"
               />
             </View>
+
+            {aiUsage ? (
+              <>
+                <SectionTitle>Yapay zekâ kullanımı</SectionTitle>
+                <AiSection ai={aiUsage} />
+              </>
+            ) : null}
+
+            {serverErrors ? (
+              <>
+                <SectionTitle>Hatalar</SectionTitle>
+                <ErrorList errors={serverErrors} />
+              </>
+            ) : null}
 
             <Text className="text-slate-400 dark:text-slate-500 text-xs text-center mt-2">
               Güncellendi: {updatedAt} · yenilemek için aşağı çek

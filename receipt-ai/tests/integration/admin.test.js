@@ -20,6 +20,9 @@ const app = require("../../app");
 const User = require("../../models/User");
 const Product = require("../../models/Product");
 const ConsumptionLog = require("../../models/ConsumptionLog");
+const AiUsageLog = require("../../models/AiUsageLog");
+const ServerErrorLog = require("../../models/ServerErrorLog");
+const { sanitizePath } = require("../../middleware/errorTracker");
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 let mongoServer;
@@ -160,5 +163,61 @@ describe("GET /api/admin/overview verisi", () => {
     const res = await request(app).get("/api/admin/overview").set("Authorization", `Bearer ${token}`).expect(200);
     expect(res.body.impact.consumedRatio).toBeNull();
     expect(res.body.impact.averageWasteScore).toBeNull();
+  });
+});
+
+describe("AI kullanımı ve sunucu hataları", () => {
+  it("normal kullanıcı AI ve hata uç noktalarına erişemez", async () => {
+    const { token } = await login("u@example.com");
+    await request(app).get("/api/admin/ai-usage").set("Authorization", `Bearer ${token}`).expect(403);
+    await request(app).get("/api/admin/errors").set("Authorization", `Bearer ${token}`).expect(403);
+  });
+
+  it("son 7 günün çağrılarını servis ve modele göre özetler", async () => {
+    const { token } = await loginAsAdmin();
+    const old = new Date(Date.now() - 10 * DAY_MS);
+    await AiUsageLog.create([
+      { service: "recipes", ok: true, provider: "groq", model: "openai/gpt-oss-120b", durationMs: 4000,
+        attempts: [{ provider: "gemini", model: "g1", outcome: "failed", status: "503" },
+          { provider: "groq", model: "openai/gpt-oss-120b", outcome: "ok" }] },
+      { service: "recipes", ok: true, provider: "gemini", model: "g1", durationMs: 2000,
+        attempts: [{ provider: "gemini", model: "g1", outcome: "ok" }] },
+      { service: "receipt", ok: false, durationMs: 9000, errorKind: "429", attempts: [] },
+    ]);
+    await AiUsageLog.collection.insertOne({ service: "shelfLife", ok: true, durationMs: 1, attempts: [], createdAt: old });
+
+    const res = await request(app).get("/api/admin/ai-usage").set("Authorization", `Bearer ${token}`).expect(200);
+    expect(res.body).toMatchObject({ windowDays: 7, calls: 3, failed: 1, failureRate: 33.3, backupRate: 50, avgMs: 3000 });
+    expect(res.body.byService).toEqual(
+      expect.arrayContaining([
+        { service: "recipes", calls: 2, failed: 0, avgMs: 3000 },
+        { service: "receipt", calls: 1, failed: 1, avgMs: null },
+        { service: "shelfLife", calls: 0, failed: 0, avgMs: null },
+      ])
+    );
+    expect(res.body.byModel).toEqual(
+      expect.arrayContaining([
+        { label: "gpt-oss-120b · Groq", count: 1 },
+        { label: "g1 · Google Gemini", count: 1 },
+      ])
+    );
+    expect(res.body.daily).toHaveLength(7);
+    expect(Array.isArray(res.body.cooldowns)).toBe(true);
+    expect(Array.isArray(res.body.dailyQuotas)).toBe(true);
+  });
+
+  it("son sunucu hatalarını yeniden eskiye listeler", async () => {
+    const { token } = await loginAsAdmin();
+    await ServerErrorLog.create({ method: "GET", path: "/api/eski", status: 500 });
+    await ServerErrorLog.create({ method: "POST", path: "/api/yeni", status: 503 });
+
+    const res = await request(app).get("/api/admin/errors").set("Authorization", `Bearer ${token}`).expect(200);
+    expect(res.body.errors.map((e) => e.path)).toEqual(["/api/yeni", "/api/eski"]);
+    expect(res.body.errors[0]).not.toHaveProperty("_id");
+  });
+
+  it("kaydedilen yolda sorgu dizesi ve kimlik numaraları yer almaz", () => {
+    expect(sanitizePath("/api/products/665f1a2b3c4d5e6f7a8b9c0d?token=abc")).toBe("/api/products/:id");
+    expect(sanitizePath("/api/auth/verify/" + "a".repeat(40))).toBe("/api/auth/verify/:token");
   });
 });

@@ -38,7 +38,24 @@ function createDailyQuota(max, now = () => new Date()) {
       roll();
       return Math.max(0, max - used);
     },
+    max,
   };
 }
 
-module.exports = { createDailyQuota, dayKey };
+// Yönetim panelinde "bugün ne kadarı kullanıldı" göstermek için adlandırılmış
+// tavanlar. Sayaçlar bellekte olduğundan sunucu yeniden başlayınca sıfırlanır.
+const registry = new Map();
+
+function registerDailyQuota(name, quota) {
+  registry.set(name, quota);
+  return quota;
+}
+
+function getDailyQuotaStatus() {
+  return [...registry.entries()].map(([name, quota]) => {
+    const remaining = quota.remaining();
+    return { name, max: quota.max, used: quota.max - remaining, remaining };
+  });
+}
+
+module.exports = { createDailyQuota, dayKey, registerDailyQuota, getDailyQuotaStatus };

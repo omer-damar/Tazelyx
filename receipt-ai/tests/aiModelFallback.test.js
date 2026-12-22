@@ -4,6 +4,7 @@ const {
   createChatCompletionAcrossProviders,
   getAiSource,
   formatAiSource,
+  setAiUsageRecorder,
 } = require("../services/aiModelFallback");
 
 function fakeClientThatFailsThenSucceeds(failuresByModel) {
@@ -361,5 +362,53 @@ describe("yanıtı veren modelin kaydı (uygulamadaki küçük not için)", () =
   it("bilinmeyen yanıt için null döner", () => {
     expect(getAiSource({})).toBeNull();
     expect(formatAiSource(null)).toBeNull();
+  });
+});
+
+describe("AI kullanım kaydı (yönetim paneli için)", () => {
+  const stage = (name, modelChain, failures = {}) => ({
+    name,
+    modelChain,
+    client: fakeClientThatFailsThenSucceeds(failures),
+  });
+  let recorded;
+
+  beforeEach(() => {
+    recorded = [];
+    setAiUsageRecorder((entry) => recorded.push(entry));
+  });
+  afterEach(() => setAiUsageRecorder(null));
+
+  it("başarılı çağrıda servis, sağlayıcı, model ve denemeler kaydedilir", async () => {
+    const primary = stage("gemini", ["rec1-a"], {
+      "rec1-a": new OpenAI.InternalServerError(503, undefined, undefined, undefined),
+    });
+    const backup = stage("groq", ["rec1-g"]);
+    await createChatCompletionAcrossProviders([primary, backup], {}, { service: "recipes" });
+
+    expect(recorded).toHaveLength(1);
+    expect(recorded[0]).toMatchObject({ service: "recipes", ok: true, provider: "groq", model: "rec1-g" });
+    expect(recorded[0].attempts).toEqual([
+      { provider: "gemini", model: "rec1-a", outcome: "failed", status: "503" },
+      { provider: "groq", model: "rec1-g", outcome: "ok" },
+    ]);
+    expect(typeof recorded[0].durationMs).toBe("number");
+  });
+
+  it("başarısız çağrı da hata türüyle kaydedilir", async () => {
+    const authError = new OpenAI.AuthenticationError(401, undefined, "bad key", undefined);
+    const only = stage("gemini", ["rec2-a"], { "rec2-a": authError });
+    await expect(createChatCompletionAcrossProviders([only], {}, { service: "receipt" })).rejects.toBe(authError);
+
+    expect(recorded).toHaveLength(1);
+    expect(recorded[0]).toMatchObject({ service: "receipt", ok: false, errorKind: "401" });
+  });
+
+  it("kayıt fonksiyonu hata verse de AI yanıtı etkilenmez", async () => {
+    setAiUsageRecorder(() => {
+      throw new Error("db down");
+    });
+    const result = await createChatCompletionAcrossProviders([stage("gemini", ["rec3-a"])], {});
+    expect(result).toEqual({ model: "rec3-a", ok: true });
   });
 });

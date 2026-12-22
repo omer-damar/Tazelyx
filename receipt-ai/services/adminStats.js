@@ -2,6 +2,10 @@ const User = require("../models/User");
 const Product = require("../models/Product");
 const ConsumptionLog = require("../models/ConsumptionLog");
 const SavedRecipe = require("../models/SavedRecipe");
+const AiUsageLog = require("../models/AiUsageLog");
+const ServerErrorLog = require("../models/ServerErrorLog");
+const { formatAiSource, getQuotaCooldowns } = require("./aiModelFallback");
+const { getDailyQuotaStatus } = require("./dailyQuota");
 const config = require("../config");
 const { computeWasteScore } = require("./wasteScore");
 
@@ -104,9 +108,84 @@ async function impactStats(now) {
   };
 }
 
+const AI_WINDOW_DAYS = 7;
+const AI_SERVICES = ["receipt", "recipes", "shelfLife"];
+
+// AI kullanımı (son AI_WINDOW_DAYS gün). Kayıt tutulmaya bu sürümle başlandı;
+// daha eski çağrılar görünmez.
+async function computeAiUsage(now = Date.now()) {
+  const since = new Date(now - AI_WINDOW_DAYS * DAY_MS);
+  const logs = await AiUsageLog.find({ createdAt: { $gte: since } })
+    .select("service ok provider model durationMs attempts createdAt")
+    .lean();
+
+  const ok = logs.filter((log) => log.ok);
+  // İlk denenen sağlayıcı/model yanıt vermediyse, yedeğe düşülmüş sayılır.
+  const usedBackup = ok.filter((log) => log.attempts?.some((a) => a.outcome !== "ok"));
+  const avg = (items) =>
+    items.length ? Math.round(items.reduce((sum, log) => sum + (log.durationMs || 0), 0) / items.length) : null;
+  const percent = (part, whole) => (whole ? Math.round((part / whole) * 1000) / 10 : null);
+
+  const byService = AI_SERVICES.map((service) => {
+    const items = logs.filter((log) => log.service === service);
+    const succeeded = items.filter((log) => log.ok);
+    return {
+      service,
+      calls: items.length,
+      failed: items.length - succeeded.length,
+      avgMs: avg(succeeded),
+    };
+  });
+
+  const modelCounts = new Map();
+  for (const log of ok) {
+    const label = formatAiSource({ provider: log.provider, model: log.model }) || "bilinmiyor";
+    modelCounts.set(label, (modelCounts.get(label) || 0) + 1);
+  }
+  const byModel = [...modelCounts.entries()]
+    .map(([label, count]) => ({ label, count }))
+    .sort((a, b) => b.count - a.count);
+
+  const daily = new Map();
+  for (let i = AI_WINDOW_DAYS - 1; i >= 0; i -= 1) {
+    daily.set(dayKey(new Date(now - i * DAY_MS)), { calls: 0, failed: 0 });
+  }
+  for (const log of logs) {
+    const day = daily.get(dayKey(log.createdAt));
+    if (!day) continue;
+    day.calls += 1;
+    if (!log.ok) day.failed += 1;
+  }
+
+  return {
+    windowDays: AI_WINDOW_DAYS,
+    calls: logs.length,
+    failed: logs.length - ok.length,
+    failureRate: percent(logs.length - ok.length, logs.length),
+    backupRate: percent(usedBackup.length, ok.length),
+    avgMs: avg(ok),
+    byService,
+    byModel,
+    daily: [...daily.entries()].map(([date, counts]) => ({ date, ...counts })),
+    cooldowns: getQuotaCooldowns(now),
+    dailyQuotas: getDailyQuotaStatus(),
+  };
+}
+
+const RECENT_ERROR_LIMIT = 20;
+
+async function listRecentErrors() {
+  const errors = await ServerErrorLog.find()
+    .sort({ createdAt: -1 })
+    .limit(RECENT_ERROR_LIMIT)
+    .select("method path status errorName createdAt")
+    .lean();
+  return errors.map(({ _id, ...rest }) => rest);
+}
+
 async function computeAdminOverview(now = Date.now()) {
   const [users, impact] = await Promise.all([userStats(now), impactStats(now)]);
   return { users, impact, generatedAt: new Date(now).toISOString() };
 }
 
-module.exports = { computeAdminOverview, SIGNUP_CHART_DAYS };
+module.exports = { computeAdminOverview, computeAiUsage, listRecentErrors, SIGNUP_CHART_DAYS };

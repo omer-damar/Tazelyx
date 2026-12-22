@@ -16,6 +16,9 @@ const predictionsRoute = require("./routes/predictions");
 const adminRoute = require("./routes/admin");
 const { requireAuth } = require("./middleware/auth");
 const { requireAdmin } = require("./middleware/admin");
+const { trackServerErrors } = require("./middleware/errorTracker");
+const { setAiUsageRecorder } = require("./services/aiModelFallback");
+const { recordAiUsage } = require("./services/aiUsage");
 const { safeErrorDetail } = require("./utils/errorResponse");
 
 // Express app'in tanımı, gerçek bir MongoDB bağlantısı kurmadan ve
@@ -87,6 +90,11 @@ app.use(
 );
 app.use(express.json());
 
+// Yönetim paneli için: AI çağrılarının özeti ve 5xx hatalar kaydedilir
+// (kişisel veri içermez; bkz. models/AiUsageLog.js, models/ServerErrorLog.js).
+setAiUsageRecorder(recordAiUsage);
+app.use(trackServerErrors);
+
 app.get("/", (req, res) => {
   res.send("Receipt OCR Service Running");
 });
@@ -133,6 +141,7 @@ app.use((req, res) => {
 // Route içindeki try/catch bloklarından kaçan veya senkron olmayan
 // beklenmeyen hatalar buraya düşer ve tutarlı bir JSON formatında döner.
 app.use((err, req, res, next) => {
+  res.locals.errorName = err.name;
   res.status(err.status || 500).json({
     message: "Sunucuda beklenmeyen bir hata oluştu.",
     error: safeErrorDetail(err),

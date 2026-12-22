@@ -1,7 +1,7 @@
 const config = require("../config");
 const { createChatCompletionAcrossProviders } = require("./aiModelFallback");
 const { createAiStages } = require("./aiProviders");
-const { createDailyQuota } = require("./dailyQuota");
+const { createDailyQuota, registerDailyQuota } = require("./dailyQuota");
 
 // AMAÇ: services/shelfLife.js'teki sabit shelfLifeMap sadece ~20 temel ürünü
 // (süt, domates, tavuk vb.) biliyor — bilmediği HER ŞEY (paketli atıştırmalık,
@@ -30,7 +30,7 @@ olsun, başka hiçbir açıklama ekleme: {"days": <pozitif tam sayı>}`;
 // Elle ürün eklemek de bu çağrıyı tetikleyebildiği için (fiş yüklemeden
 // bağımsız) ayrı bir günlük tavan. Dolunca AI'ya hiç gidilmez; çağıran taraf
 // her zamanki gibi DEFAULT_SHELF_LIFE_DAYS'e düşer.
-const dailyQuota = createDailyQuota(config.GLOBAL_DAILY_LIMITS.shelfLifeAi);
+const dailyQuota = registerDailyQuota("shelfLifeAi", createDailyQuota(config.GLOBAL_DAILY_LIMITS.shelfLifeAi));
 
 async function estimateShelfLifeDaysWithAi(productName) {
   if (process.env.NODE_ENV !== "test" && !dailyQuota.tryConsume()) {
@@ -46,7 +46,7 @@ async function estimateShelfLifeDaysWithAi(productName) {
       temperature: 0.1,
       max_tokens: 2000,
       response_format: { type: "json_object" },
-    }, { deadlineMs: config.AI_CHAIN_DEADLINE_MS.shelfLife });
+    }, { deadlineMs: config.AI_CHAIN_DEADLINE_MS.shelfLife, service: "shelfLife" });
 
     const parsed = JSON.parse(response.choices[0].message.content);
     const days = Math.round(Number(parsed.days));
