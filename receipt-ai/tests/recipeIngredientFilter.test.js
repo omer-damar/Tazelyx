@@ -175,6 +175,13 @@ describe("filterRecipesToAvailableIngredients - 'birkaç eksik olabilir' modu", 
     expect(kept.missingIngredients).toEqual([]);
   });
 
+  it("REGRESSION: modelin yalnızca eksik listesine yazdığı malzeme, malzemelere eklenip eksik gösterilir", () => {
+    const r = { ...recipe("Tavuk Sote", ["400 g tavuk", "2 adet havuç"]), missingIngredients: ["soya sos"] };
+    const [kept] = flexible([r], ["tavuk", "havuç"]);
+    expect(kept.ingredients).toContain("soya sos");
+    expect(kept.missingIngredients).toEqual(["soya sos"]);
+  });
+
   it("3'ten fazla eksik malzemesi olan tarifi eler", () => {
     const r = recipe("Paella", ["pirinç", "karides", "midye", "safran", "bezelye"]);
     expect(flexible([r], ["pirinç"])).toHaveLength(0);

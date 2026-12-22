@@ -121,8 +121,9 @@ function ingredientRules(mode) {
       `Her tarifte listede OLMAYAN en fazla ${MAX_MISSING_INGREDIENTS} malzeme ` +
         "kullanabilirsin (tuz, karabiber, su ve sıvı yağ zaten var sayılır, eksik " +
         "sayılmaz). Listede olmayan her malzemeyi, o tarifin missingIngredients " +
-        "dizisine kısa adıyla (ör. \"limon\", \"krema\") MUTLAKA yaz. Listede olan " +
-        "bir malzemeyi missingIngredients'a yazma.",
+        "dizisine kısa adıyla (ör. \"limon\", \"krema\") MUTLAKA yaz; aynı " +
+        "malzeme miktarıyla birlikte ingredients listesinde de yer almalı. Listede " +
+        "olan bir malzemeyi missingIngredients'a yazma.",
       "Kullanıcı bu modu, kilerine birkaç malzeme ekleyerek daha zengin tarifler " +
         "görmek için seçti: önerdiğin tariflerden EN AZ BİRİ, kilerde olmayan 1-2 " +
         "malzemeyle zenginleştirilmiş olsun.",

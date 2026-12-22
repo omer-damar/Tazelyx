@@ -267,8 +267,20 @@ function filterRecipesToAvailableIngredients(
       if (!missing.includes(label)) missing.push(label);
     }
 
+    // Model bazen eksik malzemeyi yalnızca missingIngredients'a yazıp
+    // malzeme listesine koymayı unutuyor (gerçek örnek, 22.12.2026: "soya
+    // sos" eksik diye bildirildi ama malzemelerde yoktu; ekranda hiçbir
+    // eksik görünmedi). Böyle bir ad malzeme listesine eklenir ve eksik sayılır.
+    const ingredients = [...recipe.ingredients];
+    for (const name of declared) {
+      if (!ingredients.some((ingredient) => mentions(ingredient, name))) {
+        ingredients.push(name);
+        if (!missing.includes(name)) missing.push(name);
+      }
+    }
+
     if (missing.length <= maxMissing) {
-      compliantRecipes.push({ ...recipe, missingIngredients: missing });
+      compliantRecipes.push({ ...recipe, ingredients, missingIngredients: missing });
     }
   }
 
