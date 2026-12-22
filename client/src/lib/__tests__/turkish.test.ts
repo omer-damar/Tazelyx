@@ -1,4 +1,4 @@
-import { toAsciiLower } from "../turkish";
+import { mentionsAsWord, toAsciiLower } from "../turkish";
 
 // Bu proje daha önce düz .toLowerCase() yüzünden gerçek hatalar yaşadı
 // (Türkçe "İ"/"I" davranışı). Bu testler o davranışı sabitler.
@@ -46,5 +46,23 @@ describe("toAsciiLower", () => {
   it("preserves spacing, digits and punctuation (only case/diacritics change)", () => {
     expect(toAsciiLower("Tam Yağlı Süt 1 L")).toBe("tam yagli sut 1 l");
     expect(toAsciiLower("")).toBe("");
+  });
+});
+
+describe("mentionsAsWord", () => {
+  it("adı tam kelime olarak ve küçük bir ekle bulur", () => {
+    expect(mentionsAsWord("1 yemek kaşığı un", "un")).toBe(true);
+    expect(mentionsAsWord("Yarım limonun suyu", "limon")).toBe(true);
+    expect(mentionsAsWord("1 adet yumurta sarısı (l boy)", "Yumurta sarısı")).toBe(true);
+  });
+
+  it("başka bir kelimenin içinde geçen adı eşleştirmez", () => {
+    expect(mentionsAsWord("0.5 kg poşetli bütün piliç", "un")).toBe(false);
+    expect(mentionsAsWord("Yarım limonun suyu", "un")).toBe(false);
+    expect(mentionsAsWord("200 g sucuk", "su")).toBe(false);
+  });
+
+  it("eksik olarak satırın kendisi verildiyse onu da bulur", () => {
+    expect(mentionsAsWord("2 yemek kaşığı bal", "2 yemek kaşığı bal")).toBe(true);
   });
 });

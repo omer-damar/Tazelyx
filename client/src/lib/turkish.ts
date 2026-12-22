@@ -13,3 +13,23 @@ export function toAsciiLower(text: string) {
     .replace(/ö/g, "o")
     .replace(/ç/g, "c");
 }
+
+// Türkçe ekler için adın sonunda en fazla bu kadar harfe izin verilir
+// ("limon" → "limonun"); sunucudaki eşleştirmeyle aynı kural
+// (receipt-ai/services/recipeAi.js > SUFFIX_TOLERANCE).
+const SUFFIX_TOLERANCE = 2;
+
+function escapeRegExp(text: string) {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+// name, text içinde TAM KELİME olarak (küçük bir ek toleransıyla) geçiyor mu.
+// Düz alt dize araması yanlış eşleşiyordu: eksik "un", "bütün piliç" ve
+// "limonun suyu" satırlarını da eksik gösteriyordu.
+export function mentionsAsWord(text: string, name: string) {
+  const normalizedName = toAsciiLower(name).trim();
+  if (!normalizedName) return false;
+  return new RegExp(`\\b${escapeRegExp(normalizedName)}\\w{0,${SUFFIX_TOLERANCE}}\\b`).test(
+    toAsciiLower(text)
+  );
+}

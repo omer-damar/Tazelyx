@@ -31,10 +31,12 @@ import { KILER_MOOD_IMAGES, TARIFLER_MOOD_IMAGES } from "@/lib/lyxMoodImages";
 import { menuCalories } from "@/lib/nutrition";
 import {
   DEFAULT_RECIPE_OPTIONS,
+  EXPECTED_RECIPE_COUNT,
   describeRecipeOptions,
+  strictShortfallMessage,
   type RecipeOptions,
 } from "@/lib/recipeOptions";
-import { toAsciiLower } from "@/lib/turkish";
+import { mentionsAsWord, toAsciiLower } from "@/lib/turkish";
 
 // Bu tarifin, kilerdeki HANGİ ürünün bozulmasını önlemeye yardımcı olduğunu
 // bulur — prioritizedProducts backend'de zaten aciliyete göre (en az gün
@@ -58,11 +60,7 @@ function findUrgentIngredient(recipe: Recipe, prioritizedProducts: PrioritizedPr
 const URGENT_DAYS = 7;
 
 function isMissingIngredient(ingredient: string, missing: string[]) {
-  const normalized = toAsciiLower(ingredient);
-  return missing.some((name) => {
-    const normalizedName = toAsciiLower(name);
-    return normalized.includes(normalizedName) || normalizedName.includes(normalized);
-  });
+  return missing.some((name) => mentionsAsWord(ingredient, name));
 }
 
 function RecipeCard({
@@ -208,6 +206,8 @@ export default function RecipesScreen() {
   const [prioritizedProducts, setPrioritizedProducts] = useState<PrioritizedProduct[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  // Sunucu 422 döndüyse: AI tarif üretti ama hiçbiri malzeme kuralına uymadı.
+  const [noCompliantRecipe, setNoCompliantRecipe] = useState(false);
   const [aiModel, setAiModel] = useState<string | null>(null);
   // Her yeni istekte artar; tarif kartlarının giriş animasyonu yeniden oynasın.
   const [requestId, setRequestId] = useState(0);
@@ -306,6 +306,7 @@ export default function RecipesScreen() {
     setPhase("results");
     setIsLoading(true);
     setErrorMessage(null);
+    setNoCompliantRecipe(false);
     try {
       const {
         recipes: result,
@@ -318,6 +319,7 @@ export default function RecipesScreen() {
       setRequestId((id) => id + 1);
     } catch (error) {
       setRecipes([]);
+      setNoCompliantRecipe(error instanceof ApiError && error.status === 422);
       setErrorMessage(
         error instanceof ApiError
           ? error.message
@@ -326,6 +328,40 @@ export default function RecipesScreen() {
     } finally {
       setIsLoading(false);
     }
+  }
+
+  // Sıkı mod dar kilerde az tarif bırakınca tek dokunuşla esnek moda geçiş.
+  function retryWithFlexibleMode() {
+    const relaxed: RecipeOptions = { ...options, mode: "flexible" };
+    setOptions(relaxed);
+    handleSuggest(relaxed);
+  }
+
+  function renderShortfallNote(count: number) {
+    const message = strictShortfallMessage(options, count);
+    if (!message) return null;
+    return (
+      <Animated.View
+        entering={FadeInDown}
+        className="bg-sky-50 dark:bg-sky-500/10 rounded-2xl px-4 py-3 mb-4">
+        <View className="flex-row items-start gap-2">
+          <Ionicons name="information-circle-outline" size={20} color="#0284C7" />
+          <Text className="text-sky-800 dark:text-sky-200 text-sm flex-1">
+            {message} Birkaç eksik malzemeye izin verirsen daha fazla seçenek çıkabilir.
+          </Text>
+        </View>
+        <Pressable
+          onPress={retryWithFlexibleMode}
+          accessibilityRole="button"
+          accessibilityLabel="Birkaç eksik malzemeye izin vererek tekrar dene"
+          className="flex-row items-center justify-center gap-2 bg-white dark:bg-white/10 border border-sky-200 dark:border-sky-500/30 rounded-xl py-2.5 mt-3 active:opacity-70">
+          <Text style={{ fontSize: 15 }}>🛒</Text>
+          <Text className="text-sky-700 dark:text-sky-300 font-semibold text-sm">
+            Birkaç eksik olabilir ile tekrar dene
+          </Text>
+        </Pressable>
+      </Animated.View>
+    );
   }
 
   function editOptions() {
@@ -422,9 +458,13 @@ export default function RecipesScreen() {
               {isLoading ? (
                 <CookingIndicator />
               ) : errorMessage ? (
-                <Text className="text-ink-muted dark:text-slate-400 text-center mt-8 px-4">
-                  {errorMessage}
-                </Text>
+                noCompliantRecipe && strictShortfallMessage(options, 0) ? (
+                  renderShortfallNote(0)
+                ) : (
+                  <Text className="text-ink-muted dark:text-slate-400 text-center mt-8 px-4">
+                    {errorMessage}
+                  </Text>
+                )
               ) : recipes.length === 0 ? (
                 <View className="items-center mt-16 gap-3 px-8">
                   <View className="w-20 h-20 rounded-full bg-amber-50 dark:bg-amber-500/10 items-center justify-center">
@@ -439,7 +479,11 @@ export default function RecipesScreen() {
                 </View>
               ) : (
                 <>
-                  {options.meal === "menu" && menuCalories(recipes.map((r) => r.nutrition)) ? (
+                  {renderShortfallNote(recipes.length)}
+                  {/* Eksik menüde "menünün tamamı" toplamı yanıltıcı olur. */}
+                  {options.meal === "menu" &&
+                  recipes.length === EXPECTED_RECIPE_COUNT &&
+                  menuCalories(recipes.map((r) => r.nutrition)) ? (
                     <Animated.View
                       entering={FadeInDown}
                       className="bg-white dark:bg-[#151F2E] border border-slate-100 dark:border-white/10 rounded-2xl px-4 py-3 mb-4 flex-row items-center gap-2">

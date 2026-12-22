@@ -83,3 +83,18 @@ export function describeRecipeOptions(options: RecipeOptions): string[] {
   if (options.servings) parts.push(`👥 ${options.servings} kişi`);
   return parts;
 }
+
+// Sunucu her istekte 3 tarif ister (bkz. receipt-ai/services/recipePrompt.js).
+export const EXPECTED_RECIPE_COUNT = 3;
+
+// Sıkı modlarda (kilerde olmayan malzeme yasak) sunucu, kurala uymayan
+// tarifleri eler; kiler dar kalınca 3'ten az tarif gelebilir. Kullanıcıya
+// nedenini söyleyen not (esnek modda ya da tam sonuçta null).
+export function strictShortfallMessage(options: RecipeOptions, count: number): string | null {
+  if (options.mode === "flexible" || count >= EXPECTED_RECIPE_COUNT) return null;
+  if (count === 0) return "Kilerindeki ürünler bu seçim için yetmedi.";
+  if (options.meal === "menu") {
+    return `Kilerin tam bir menü için yetmedi; yalnızca ${count} tarif tamamen kilerindekilerle yapılabiliyor.`;
+  }
+  return `Kilerindekilerle yalnızca ${count} tarif çıkarabildik.`;
+}
