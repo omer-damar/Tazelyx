@@ -16,9 +16,12 @@ function sanitizePath(originalUrl) {
 
 // 5xx ile biten her isteği, yanıt gönderildikten SONRA kaydeder (yanıtı
 // geciktirmez). Hata işleyici res.locals.errorName'i doldurursa o da yazılır.
+// Bilerek verilen 5xx yanıtları (ör. yönetici AI'yı kapattığında 503)
+// res.locals.expectedStatus ile işaretlenir ve hata sayılmaz.
 function trackServerErrors(req, res, next) {
   res.on("finish", () => {
     if (res.statusCode < 500 || mongoose.connection.readyState !== 1) return;
+    if (res.locals.expectedStatus === res.statusCode) return;
     ServerErrorLog.create({
       method: req.method,
       path: sanitizePath(req.originalUrl),

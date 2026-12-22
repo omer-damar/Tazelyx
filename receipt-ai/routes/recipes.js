@@ -125,6 +125,7 @@ router.get("/suggest", validateRecipeOptions, recipeAiEnabled, recipeSuggestLimi
     }
 
     if (error instanceof AiDisabledError) {
+      res.locals.expectedStatus = 503;
       return res.status(503).json({
         message: "Tarif önerisi şu an bakım nedeniyle geçici olarak kapalı. Lütfen daha sonra tekrar dene.",
         code: "AI_DISABLED",

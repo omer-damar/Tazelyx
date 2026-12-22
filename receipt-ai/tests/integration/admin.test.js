@@ -22,7 +22,8 @@ const Product = require("../../models/Product");
 const ConsumptionLog = require("../../models/ConsumptionLog");
 const AiUsageLog = require("../../models/AiUsageLog");
 const ServerErrorLog = require("../../models/ServerErrorLog");
-const { sanitizePath } = require("../../middleware/errorTracker");
+const express = require("express");
+const { sanitizePath, trackServerErrors } = require("../../middleware/errorTracker");
 const AdminActionLog = require("../../models/AdminActionLog");
 const { maskEmail } = require("../../services/adminActions");
 const { resetAppSettingsCache } = require("../../services/appSettings");
@@ -247,6 +248,9 @@ describe("acil durum anahtarları ve duyuru", () => {
     await request(app).put("/api/admin/settings").set(auth(admin.token)).send({ aiEnabled: false }).expect(200);
     const blocked = await request(app).get("/api/recipes/suggest").set(auth(user.token)).expect(503);
     expect(blocked.body.code).toBe("AI_DISABLED");
+    // Bilerek verilen 503, panelin sunucu hataları listesine düşmez.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(await ServerErrorLog.countDocuments()).toBe(0);
 
     await request(app).put("/api/admin/settings").set(auth(admin.token)).send({ aiEnabled: true }).expect(200);
     const res = await request(app).get("/api/recipes/suggest").set(auth(user.token));
@@ -572,5 +576,28 @@ describe("yönetici işlem geçmişi", () => {
     expect(maskEmail("test@ornek.com")).toBe("te***@ornek.com");
     expect(maskEmail("ab@ornek.com")).toBe("a***@ornek.com");
     expect(maskEmail("bozuk")).toBe("");
+  });
+});
+
+describe("sunucu hatası kaydı", () => {
+  function makeApp() {
+    const mini = express();
+    mini.use(trackServerErrors);
+    mini.get("/beklenen", (req, res) => {
+      res.locals.expectedStatus = 503;
+      res.status(503).json({ message: "Bakımda." });
+    });
+    mini.get("/bozuk", (req, res) => res.status(500).json({ message: "Hata." }));
+    return mini;
+  }
+
+  it("bilerek verilen 5xx yanıtını kaydetmez, beklenmeyeni kaydeder", async () => {
+    const mini = makeApp();
+    await request(mini).get("/beklenen").expect(503);
+    await request(mini).get("/bozuk").expect(500);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+
+    const logs = await ServerErrorLog.find().lean();
+    expect(logs.map((log) => [log.path, log.status])).toEqual([["/bozuk", 500]]);
   });
 });
