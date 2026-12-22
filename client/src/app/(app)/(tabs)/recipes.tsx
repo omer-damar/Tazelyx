@@ -7,12 +7,14 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { AppHeader } from "@/components/AppHeader";
 import { daysUntil } from "@/components/ExpireBadge";
 import { LyxMascot } from "@/components/LyxMascot";
+import { NutritionPanel } from "@/components/NutritionPanel";
 import { CookingIndicator, RecipeWizard } from "@/components/RecipeWizard";
 import { DefaultTabHeaderRight } from "@/components/TabHeaderActions";
 import { useAuth } from "@/context/AuthContext";
 import { useWasteScore } from "@/context/WasteScoreContext";
 import { ApiError, getRecipeSuggestions, type PrioritizedProduct, type Recipe } from "@/lib/api";
 import { TARIFLER_MOOD_IMAGES } from "@/lib/lyxMoodImages";
+import { menuCalories } from "@/lib/nutrition";
 import {
   DEFAULT_RECIPE_OPTIONS,
   describeRecipeOptions,
@@ -37,6 +39,9 @@ function findUrgentIngredient(recipe: Recipe, prioritizedProducts: PrioritizedPr
     }) ?? null
   );
 }
+
+// "Değerlendirmene yardımcı oluyor" uyarısının gösterileceği en fazla gün.
+const URGENT_DAYS = 7;
 
 function isMissingIngredient(ingredient: string, missing: string[]) {
   const normalized = toAsciiLower(ingredient);
@@ -71,7 +76,8 @@ function RecipeCard({
       <Text className="text-ink dark:text-white font-semibold text-lg mb-1">{recipe.title}</Text>
       <Text className="text-ink-muted dark:text-slate-400 text-sm mb-3">{recipe.description}</Text>
 
-      {urgentProduct && daysLeft !== null ? (
+      {/* Yalnızca gerçekten acil ürünlerde: "sadece 59 gün kaldı!" anlamsız. */}
+      {urgentProduct && daysLeft !== null && daysLeft <= URGENT_DAYS ? (
         <View className="bg-amber-50 dark:bg-amber-500/10 rounded-xl px-3 py-2 mb-3 flex-row items-center gap-2">
           <Ionicons name="alarm-outline" size={16} color="#D97706" />
           <Text className="text-amber-700 dark:text-amber-400 text-sm flex-1">
@@ -116,6 +122,8 @@ function RecipeCard({
           <Text className="text-amber-700 dark:text-amber-400 text-sm">💡 {recipe.tip}</Text>
         </View>
       ) : null}
+
+      {recipe.nutrition ? <NutritionPanel nutrition={recipe.nutrition} /> : null}
 
       {recipe.sourceLink ? (
         <Pressable
@@ -253,6 +261,19 @@ export default function RecipesScreen() {
                 </View>
               ) : (
                 <>
+                  {options.meal === "menu" && menuCalories(recipes.map((r) => r.nutrition)) ? (
+                    <Animated.View
+                      entering={FadeInDown}
+                      className="bg-white dark:bg-[#151F2E] border border-slate-100 dark:border-white/10 rounded-2xl px-4 py-3 mb-4 flex-row items-center gap-2">
+                      <Text style={{ fontSize: 18 }}>🍽️</Text>
+                      <Text className="text-ink dark:text-white text-sm flex-1">
+                        Menünün tamamı kişi başı yaklaşık{" "}
+                        <Text className="font-semibold">
+                          {menuCalories(recipes.map((r) => r.nutrition))} kcal
+                        </Text>
+                      </Text>
+                    </Animated.View>
+                  ) : null}
                   {recipes.map((recipe, index) => (
                     <Animated.View
                       key={`${requestId}-${index}`}

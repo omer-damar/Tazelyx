@@ -74,6 +74,28 @@ function isValidRecipesPayload(payload) {
   );
 }
 
+// Besin değerleri yapay zekânın TAHMİNİ; uygulamada da öyle yazıyor. Saçma
+// bir tahmin göstermemek için sunucu iki kontrol yapar, biri tutmazsa o
+// tarifin besin bölümü hiç gösterilmez (null):
+//   1) her değer makul aralıkta bir sayı olmalı,
+//   2) kalori, makrolardan hesaplanan enerjiyle (4/4/9 kcal/g) en fazla
+//      %25 (küçük değerlerde 60 kcal) farklı olabilir.
+const NUTRITION_LIMITS = { calories: [10, 3000], protein: [0, 250], carbs: [0, 400], fat: [0, 250] };
+
+function sanitizeNutrition(nutrition) {
+  if (!nutrition || typeof nutrition !== "object") return null;
+  const values = {};
+  for (const [key, [min, max]] of Object.entries(NUTRITION_LIMITS)) {
+    const value = Number(nutrition[key]);
+    if (!Number.isFinite(value) || value < min || value > max) return null;
+    values[key] = key === "calories" ? Math.round(value) : Math.round(value * 10) / 10;
+  }
+  const fromMacros = 4 * values.protein + 4 * values.carbs + 9 * values.fat;
+  const tolerance = Math.max(60, values.calories * 0.25);
+  if (Math.abs(values.calories - fromMacros) > tolerance) return null;
+  return values;
+}
+
 async function generateRecipeSuggestions(prompt) {
   const response = await createChatCompletionAcrossProviders(aiStages, {
     messages: [
@@ -110,6 +132,10 @@ async function generateRecipeSuggestions(prompt) {
 
   if (!isValidRecipesPayload(parsed)) {
     throw new InvalidAiResponseError("recipes alanı eksik veya beklenen alanları içermiyor");
+  }
+
+  for (const recipe of parsed.recipes) {
+    recipe.nutrition = sanitizeNutrition(recipe.nutrition);
   }
 
   // Uygulamada "hangi model üretti" notu için (bkz. routes/recipes.js).
@@ -288,6 +314,7 @@ function filterRecipesToAvailableIngredients(
 }
 
 module.exports = {
+  sanitizeNutrition,
   coreIngredientName,
   generateRecipeSuggestions,
   filterRecipesToAvailableIngredients,

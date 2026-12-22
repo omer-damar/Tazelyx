@@ -249,6 +249,9 @@ export function getExpiringSoonProducts(token: string, days?: number) {
   );
 }
 
+// 1 porsiyon için yapay zekâ tahmini; sunucu tutarsız tahminleri null yapar.
+export type Nutrition = { calories: number; protein: number; carbs: number; fat: number };
+
 export type Recipe = {
   title: string;
   description: string;
@@ -260,6 +263,7 @@ export type Recipe = {
   tip: string;
   // "Birkaç eksik olabilir" modunda kilerde olmayan malzemeler; diğer modlarda boş.
   missingIngredients?: string[];
+  nutrition?: Nutrition | null;
   sourceLink: { title: string; url: string } | null;
 };
 

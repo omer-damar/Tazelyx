@@ -332,8 +332,9 @@ describe("createChatCompletionAcrossProviders", () => {
       const backup = stage("groq", ["xp8-g"]);
       const result = await createChatCompletionAcrossProviders([primary, backup], {}, { deadlineMs: 75 * 1000 });
       expect(result).toEqual({ model: "xp8-g", ok: true });
-      expect(hang.mock.calls[0][1]).toEqual({ timeout: 60 * 1000 });
-      expect(backup.client.chat.completions.create.mock.calls[0][1]).toEqual({ timeout: 15 * 1000 });
+      // Yedek sağlayıcı varken tek denemeye en fazla 30 sn; kalan süre yedeğe kalır.
+      expect(hang.mock.calls[0][1]).toEqual({ timeout: 30 * 1000 });
+      expect(backup.client.chat.completions.create.mock.calls[0][1]).toEqual({ timeout: 45 * 1000 });
     } finally {
       jest.useRealTimers();
     }

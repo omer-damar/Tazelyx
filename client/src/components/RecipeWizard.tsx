@@ -50,7 +50,10 @@ function ChoiceCard({
   }
 
   return (
-    <Animated.View entering={FadeInDown.delay(index * 55).springify().damping(16)} style={animatedStyle}>
+    // Giriş animasyonu dış katmanda, basınca büyüme iç katmanda: ikisi aynı
+    // görünümde olunca Reanimated transform'u ezebileceği uyarısı veriyor.
+    <Animated.View entering={FadeInDown.delay(index * 55).springify().damping(16)}>
+      <Animated.View style={animatedStyle}>
       <Pressable
         onPress={handlePress}
         accessibilityRole="button"
@@ -63,6 +66,7 @@ function ChoiceCard({
         } border-2 rounded-2xl active:opacity-80`}>
         {children}
       </Pressable>
+      </Animated.View>
     </Animated.View>
   );
 }

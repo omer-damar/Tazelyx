@@ -76,6 +76,12 @@ const MIN_ATTEMPT_MS = 5 * 1000;
 // tamamını tüketti; o an çalışan tek model (flash-lite, ~4 sn) hiç denenmedi.
 const RESERVE_FOR_NEXT_MS = 15 * 1000;
 
+// Arkada yedek SAĞLAYICI varken tek bir modele verilecek en uzun süre. Gerçek
+// olay (22.12.2026, emülatör testi): Gemini'nin son modeli 45 sn yanıtsız
+// kaldı, tarif ancak ~70 sn'de Groq'tan geldi. Çalışan Gemini modelleri
+// (reasoning_effort=low) 3-10 sn'de, Groq ~5 sn'de yanıt veriyor.
+const MAX_ATTEMPT_WITH_BACKUP_MS = 30 * 1000;
+
 // deadlineMs (isteğe bağlı): zincirin TOPLAM süre bütçesi. Verilirse her
 // deneme yalnızca kalan süre kadar beklenir ve kalan süre MIN_ATTEMPT_MS'nin
 // altına düşünce yeni model denenmez; son gerçek hata fırlatılır (çağıranlar
@@ -84,7 +90,7 @@ async function createChatCompletionWithFallback(
   client,
   modelChain,
   requestOptions,
-  { deadlineMs } = {}
+  { deadlineMs, maxAttemptMs } = {}
 ) {
   let lastError;
   const now = Date.now();
@@ -101,6 +107,7 @@ async function createChatCompletionWithFallback(
     if (hasLaterModel && remaining - RESERVE_FOR_NEXT_MS >= MIN_ATTEMPT_MS) {
       budget = remaining - RESERVE_FOR_NEXT_MS;
     }
+    if (maxAttemptMs) budget = Math.min(budget, maxAttemptMs);
     return { timeout: Math.max(1, Math.min(budget, client.timeout ?? budget)) };
   }
 
@@ -215,7 +222,10 @@ async function createChatCompletionAcrossProviders(stages, requestOptions, { dea
         stage.client,
         stage.modelChain,
         { ...requestOptions, ...(stage.extraParams || {}) },
-        { deadlineMs: stageDeadlineMs }
+        {
+          deadlineMs: stageDeadlineMs,
+          maxAttemptMs: hasLaterStage ? MAX_ATTEMPT_WITH_BACKUP_MS : undefined,
+        }
       );
       return remember(result, { provider: stage.name, model: getAiSource(result)?.model });
     } catch (error) {
