@@ -14,8 +14,10 @@ services:
     startCommand: node server.js
     healthCheckPath: /api/health
     envVars:
+      # package-lock.json npm 11 ile üretiliyor; Node 22'deki npm 10 bu dosyayı
+      # "senkron değil" diye reddediyor, bu yüzden Node 24 (npm 11).
       - key: NODE_VERSION
-        value: "22"
+        value: "24"
       - key: NODE_ENV
         value: production
       # Render'da istek önce tek bir vekil sunucudan geçer (bkz. app.js).
