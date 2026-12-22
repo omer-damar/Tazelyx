@@ -32,6 +32,9 @@ services:
         sync: false
       - key: TAVILY_API_KEY
         sync: false
+      # Gemini'nin bütün modelleri çökerse kullanılan yedek sağlayıcı (isteğe bağlı).
+      - key: GROQ_API_KEY
+        sync: false
       - key: BREVO_API_KEY
         sync: false
       - key: EMAIL_FROM

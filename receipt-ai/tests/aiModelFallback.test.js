@@ -1,5 +1,8 @@
 const OpenAI = require("openai");
-const { createChatCompletionWithFallback } = require("../services/aiModelFallback");
+const {
+  createChatCompletionWithFallback,
+  createChatCompletionAcrossProviders,
+} = require("../services/aiModelFallback");
 
 function fakeClientThatFailsThenSucceeds(failuresByModel) {
   return {
@@ -239,5 +242,98 @@ describe("createChatCompletionWithFallback", () => {
       expect(result).toEqual({ model: "dl3-c", ok: true });
       expect(client.chat.completions.create.mock.calls[0]).toHaveLength(1);
     });
+  });
+});
+
+describe("createChatCompletionAcrossProviders", () => {
+  const overloaded = () => new OpenAI.InternalServerError(503, undefined, undefined, undefined);
+  const quota = () => new OpenAI.RateLimitError(429, undefined, "quota", undefined);
+  const stage = (name, modelChain, failures = {}, extraParams = {}) => ({
+    name,
+    modelChain,
+    extraParams,
+    client: fakeClientThatFailsThenSucceeds(failures),
+  });
+
+  it("birincil sağlayıcı çalışıyorsa yedeğe hiç dokunmaz", async () => {
+    const primary = stage("gemini", ["xp1-a"]);
+    const backup = stage("groq", ["xp1-g"]);
+    const result = await createChatCompletionAcrossProviders([primary, backup], {});
+    expect(result).toEqual({ model: "xp1-a", ok: true });
+    expect(backup.client.chat.completions.create).not.toHaveBeenCalled();
+  });
+
+  it("REGRESSION: birincilin TÜM modelleri çökünce yedek sağlayıcıya geçer", async () => {
+    // Gerçek olay (22.12.2026): Gemini'nin dört modeli de 429/503 verdi.
+    const primary = stage("gemini", ["xp2-a", "xp2-b"], { "xp2-a": quota(), "xp2-b": overloaded() });
+    const backup = stage("groq", ["xp2-g"]);
+    const result = await createChatCompletionAcrossProviders([primary, backup], {});
+    expect(result).toEqual({ model: "xp2-g", ok: true });
+    expect(primary.client.chat.completions.create).toHaveBeenCalledTimes(2);
+  });
+
+  it("her sağlayıcıya yalnızca kendi ek parametrelerini gönderir", async () => {
+    const primary = stage("gemini", ["xp3-a"], { "xp3-a": overloaded() }, { reasoning_effort: "low" });
+    const backup = stage("groq", ["xp3-g"], {}, { seed: 1 });
+    await createChatCompletionAcrossProviders([primary, backup], { temperature: 0.5 });
+    expect(primary.client.chat.completions.create.mock.calls[0][0]).toEqual({
+      temperature: 0.5,
+      reasoning_effort: "low",
+      model: "xp3-a",
+    });
+    expect(backup.client.chat.completions.create.mock.calls[0][0]).toEqual({
+      temperature: 0.5,
+      seed: 1,
+      model: "xp3-g",
+    });
+  });
+
+  it("model sorunu olmayan hatalarda (ör. 401) yedeğe geçmez", async () => {
+    const authError = new OpenAI.AuthenticationError(401, undefined, "bad key", undefined);
+    const primary = stage("gemini", ["xp4-a"], { "xp4-a": authError });
+    const backup = stage("groq", ["xp4-g"]);
+    await expect(createChatCompletionAcrossProviders([primary, backup], {})).rejects.toBe(authError);
+    expect(backup.client.chat.completions.create).not.toHaveBeenCalled();
+  });
+
+  it("yedek de çökerse son hatayı fırlatır", async () => {
+    const last = overloaded();
+    const primary = stage("gemini", ["xp5-a"], { "xp5-a": overloaded() });
+    const backup = stage("groq", ["xp5-g"], { "xp5-g": last });
+    await expect(createChatCompletionAcrossProviders([primary, backup], {})).rejects.toBe(last);
+  });
+
+  it("birincilin bütün modelleri kota cooldown'undaysa onu hiç denemeden yedeğe gider", async () => {
+    const first = stage("gemini", ["xp6-a"], { "xp6-a": quota() });
+    await createChatCompletionAcrossProviders([first, stage("groq", ["xp6-g"])], {});
+    const primary = stage("gemini", ["xp6-a"]);
+    const backup = stage("groq", ["xp6-g"]);
+    const result = await createChatCompletionAcrossProviders([primary, backup], {});
+    expect(result).toEqual({ model: "xp6-g", ok: true });
+    expect(primary.client.chat.completions.create).not.toHaveBeenCalled();
+  });
+
+  it("tek sağlayıcı varsa eski zincir davranışı aynen sürer", async () => {
+    const only = stage("gemini", ["xp7-a", "xp7-b"], { "xp7-a": overloaded() });
+    const result = await createChatCompletionAcrossProviders([only], {});
+    expect(result).toEqual({ model: "xp7-b", ok: true });
+  });
+
+  it("bütçeden yedek sağlayıcıya pay ayırır", async () => {
+    jest.useFakeTimers();
+    try {
+      const hang = jest.fn(async (body, { timeout }) => {
+        jest.advanceTimersByTime(timeout);
+        throw new OpenAI.APIConnectionTimeoutError({ message: "Request timed out." });
+      });
+      const primary = { name: "gemini", modelChain: ["xp8-a"], client: { chat: { completions: { create: hang } } } };
+      const backup = stage("groq", ["xp8-g"]);
+      const result = await createChatCompletionAcrossProviders([primary, backup], {}, { deadlineMs: 75 * 1000 });
+      expect(result).toEqual({ model: "xp8-g", ok: true });
+      expect(hang.mock.calls[0][1]).toEqual({ timeout: 60 * 1000 });
+      expect(backup.client.chat.completions.create.mock.calls[0][1]).toEqual({ timeout: 15 * 1000 });
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });

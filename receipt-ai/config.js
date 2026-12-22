@@ -19,8 +19,11 @@ const AI_PROVIDER = process.env.AI_PROVIDER || "gemini";
 // bir "yedek model zinciri" var. gemini-flash-latest gibi bir "latest"
 // takma adı en yeni (ve genelde en düşük ücretsiz günlük kotalı) modele
 // işaret ediyor — o kota dolunca bir öncekine, o da dolunca ondan bir
-// öncekine düşülüyor. Groq/OpenAI'da şimdilik tek model yeterli (Groq'un
-// ücretsiz kotası zaten yüksek, OpenAI'a bu projede geçilmeyecek).
+// öncekine düşülüyor.
+//
+// modelChain: sağlayıcı BİRİNCİL olduğunda AI_MODEL_CHAIN / AI_MODEL ile,
+// YEDEK olduğunda <SAĞLAYICI>_MODEL_CHAIN ile (ör. GROQ_MODEL_CHAIN)
+// değiştirilebilir — birincil için verilen model adı yedeğe taşınmasın diye.
 const AI_PROVIDER_PRESETS = {
   gemini: {
     baseURL: "https://generativelanguage.googleapis.com/v1beta/openai/",
@@ -37,9 +40,7 @@ const AI_PROVIDER_PRESETS = {
     // malzeme filtresinden geçti. "gemini-flash-latest" (şu an 3.7) ise 13-33 sn
     // arasında oynadı ve sunucuda 45 sn'lik zaman aşımına düştü — en yeni model
     // bu iş için en yavaş ve en güvenilmezi, bu yüzden son çare olarak sonda.
-    modelChain: process.env.AI_MODEL
-      ? [process.env.AI_MODEL]
-      : ["gemini-3.6-flash", "gemini-3.5-flash", "gemini-flash-lite-latest", "gemini-flash-latest"],
+    modelChain: ["gemini-3.6-flash", "gemini-3.5-flash", "gemini-flash-lite-latest", "gemini-flash-latest"],
     // Gemini'nin yeni modelleri yanıt vermeden önce uzun bir "düşünme"
     // aşaması yapıyor. Gerçek tarif isteğiyle ölçüldü (2026-10-18, 10 ürünlük
     // kiler): gemini-flash-latest varsayılan ayarlarla 31 sn / 62 sn / iki
@@ -50,29 +51,62 @@ const AI_PROVIDER_PRESETS = {
     // AI_REASONING_EFFORT ile değiştirilebilir ("none" de çalışıyor).
     extraParams: { reasoning_effort: process.env.AI_REASONING_EFFORT || "low" },
   },
+  // Gemini'nin tüm zinciri çöktüğünde (22.12.2026: dört model de 429/503/
+  // yanıtsız) devreye giren yedek. Gerçek demo kileriyle (78 ürün) ölçüldü:
+  // gpt-oss-120b 5,2 sn'de 3 tarif, üçü de malzeme filtresinden geçti, Türkçesi
+  // düzgün. Eski varsayılan llama-3.3-70b-versatile artık Groq'ta yok (404).
   groq: {
     baseURL: "https://api.groq.com/openai/v1",
     apiKey: process.env.GROQ_API_KEY,
-    modelChain: [process.env.AI_MODEL || "llama-3.3-70b-versatile"],
-    extraParams: {},
+    modelChain: ["openai/gpt-oss-120b", "openai/gpt-oss-20b"],
+    extraParams: { reasoning_effort: "low" },
   },
   openai: {
     baseURL: undefined,
     apiKey: process.env.OPENAI_API_KEY,
-    modelChain: [process.env.AI_MODEL || "gpt-4.1-mini"],
+    modelChain: ["gpt-4.1-mini"],
     // reasoning_effort sadece OpenAI'ın muhakeme modellerinde geçerli —
     // gpt-4.1-mini gibi bir modele gönderilirse 400 döner, bu yüzden boş.
     extraParams: {},
   },
 };
 
-const activeAiPreset = AI_PROVIDER_PRESETS[AI_PROVIDER] || AI_PROVIDER_PRESETS.gemini;
+function listFromEnv(name) {
+  const raw = process.env[name];
+  if (!raw) return null;
+  const list = raw.split(",").map((item) => item.trim()).filter(Boolean);
+  return list.length ? list : null;
+}
+
+const primaryProviderName = AI_PROVIDER_PRESETS[AI_PROVIDER] ? AI_PROVIDER : "gemini";
+const activeAiPreset = AI_PROVIDER_PRESETS[primaryProviderName];
 // .env > AI_MODEL_CHAIN, virgülle ayrılmış bir liste olarak yukarıdaki
 // varsayılan zincirin tamamını override edebilir (ör. farklı bir sıra ya
 // da farklı modeller denemek için kod değişikliği gerekmesin diye).
-const modelChain = process.env.AI_MODEL_CHAIN
-  ? process.env.AI_MODEL_CHAIN.split(",").map((m) => m.trim()).filter(Boolean)
-  : activeAiPreset.modelChain;
+const modelChain =
+  listFromEnv("AI_MODEL_CHAIN") ||
+  (process.env.AI_MODEL ? [process.env.AI_MODEL] : activeAiPreset.modelChain);
+
+// Birincil sağlayıcının TÜM model zinciri başarısız olursa sırayla denenecek
+// yedek sağlayıcılar. AI_FALLBACK_PROVIDERS (virgülle ayrılmış) verilmezse
+// Groq varsayılan yedek; anahtarı tanımlı olmayan sağlayıcı sessizce atlanır,
+// yani GROQ_API_KEY yoksa davranış eskisiyle aynı. "none" yedeği kapatır.
+const fallbackProviderNames = (listFromEnv("AI_FALLBACK_PROVIDERS") || ["groq"]).filter(
+  (name, index, all) =>
+    name !== primaryProviderName && AI_PROVIDER_PRESETS[name] && all.indexOf(name) === index
+);
+
+const AI_PROVIDER_STAGES = [
+  { name: primaryProviderName, ...activeAiPreset, modelChain },
+  ...fallbackProviderNames
+    .map((name) => ({
+      name,
+      ...AI_PROVIDER_PRESETS[name],
+      modelChain:
+        listFromEnv(`${name.toUpperCase()}_MODEL_CHAIN`) || AI_PROVIDER_PRESETS[name].modelChain,
+    }))
+    .filter((stage) => stage.apiKey),
+];
 
 module.exports = {
   // Bir ürün, son kullanma tarihine kaç gün kala "yakında bozulacak" sayılır
@@ -126,6 +160,9 @@ module.exports = {
   // Her AI isteğine eklenen sağlayıcıya özel ek parametreler (ör. Gemini için
   // reasoning_effort) — çağıran servisler isteklerine bunu yayıyor.
   AI_EXTRA_PARAMS: activeAiPreset.extraParams || {},
+  // Birincil + anahtarı tanımlı yedek sağlayıcılar, denenecekleri sırayla
+  // (bkz. services/aiProviders.js).
+  AI_PROVIDER_STAGES,
 
   // E-posta onayı henüz frontend'de karşılık bir ekranı olmadığı için
   // doğrudan backend'in kendi uç noktasına işaret ediyor (GET, tarayıcıda

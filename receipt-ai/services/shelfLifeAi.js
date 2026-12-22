@@ -1,6 +1,6 @@
-const OpenAI = require("openai");
 const config = require("../config");
-const { createChatCompletionWithFallback } = require("./aiModelFallback");
+const { createChatCompletionAcrossProviders } = require("./aiModelFallback");
+const { createAiStages } = require("./aiProviders");
 const { createDailyQuota } = require("./dailyQuota");
 
 // AMAÇ: services/shelfLife.js'teki sabit shelfLifeMap sadece ~20 temel ürünü
@@ -11,19 +11,11 @@ const { createDailyQuota } = require("./dailyQuota");
 // ürünler için hâlâ anında/ücretsiz sabit liste kullanılıyor, AI'ya sadece
 // gerçekten emin olamadığımız durumlarda başvuruluyor (receiptAi.js'teki aynı
 // "AI, elle bakım gerektiren listelerin yerini alsın" felsefesi).
-const client = new OpenAI({
-  apiKey: config.AI_API_KEY,
-  baseURL: config.AI_BASE_URL,
-  // bkz. recipeAi.js'teki aynı gerekçe (zayıf ağlarda başarılı bir çağrı
-  // bile 25-30 sn sürebiliyor) — burada daha kısa tutuldu çünkü bu özellik
-  // zaten başarısız olursa sessizce DEFAULT_SHELF_LIFE_DAYS'e düşüyor,
-  // ürün ekleme akışını uzun süre bloklamaması önemli.
-  timeout: 20 * 1000,
-  // aiModelFallback.js zaten kendi zincirinde bir sonraki modele geçiyor —
-  // SDK'nın kendi varsayılan tekrar mekanizması (2 ek deneme) üst üste
-  // binmesin diye kapalı (bkz. recipeAi.js'teki aynı gerekçe).
-  maxRetries: 0,
-});
+// bkz. recipeAi.js'teki gerekçe (zayıf ağlarda başarılı bir çağrı bile
+// 25-30 sn sürebiliyor) — burada daha kısa tutuldu çünkü bu özellik zaten
+// başarısız olursa sessizce DEFAULT_SHELF_LIFE_DAYS'e düşüyor, ürün ekleme
+// akışını uzun süre bloklamaması önemli.
+const aiStages = createAiStages({ timeout: 20 * 1000 });
 
 const SYSTEM_PROMPT = `Sen bir gıda saklama/raf ömrü uzmanısın. Sana Türkçe bir ürün
 adı verilecek — bir marketten satın alınıp eve/kilere konmuş bir ürün. Bu ürünün
@@ -46,7 +38,7 @@ async function estimateShelfLifeDaysWithAi(productName) {
     return null;
   }
   try {
-    const response = await createChatCompletionWithFallback(client, config.AI_MODEL_CHAIN, {
+    const response = await createChatCompletionAcrossProviders(aiStages, {
       messages: [
         { role: "system", content: SYSTEM_PROMPT },
         { role: "user", content: productName },
@@ -54,8 +46,6 @@ async function estimateShelfLifeDaysWithAi(productName) {
       temperature: 0.1,
       max_tokens: 2000,
       response_format: { type: "json_object" },
-      // bkz. recipeAi.js ve config.js
-      ...config.AI_EXTRA_PARAMS,
     }, { deadlineMs: config.AI_CHAIN_DEADLINE_MS.shelfLife });
 
     const parsed = JSON.parse(response.choices[0].message.content);

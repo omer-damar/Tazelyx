@@ -1,6 +1,6 @@
-const OpenAI = require("openai");
 const config = require("../config");
-const { createChatCompletionWithFallback } = require("./aiModelFallback");
+const { createChatCompletionAcrossProviders } = require("./aiModelFallback");
+const { createAiStages } = require("./aiProviders");
 
 // AMAÇ: Regex tabanlı market parser'ları (services/parsers/) her yeni market
 // için elle bir dosya (kendi gürültü desenleriyle) yazmayı gerektiriyordu —
@@ -10,17 +10,9 @@ const { createChatCompletionWithFallback } = require("./aiModelFallback");
 // çalışır. Regex parser'lar (routes/upload.js'te) AI çağrısı başarısız
 // olursa (zaman aşımı/kota/geçersiz yanıt) devreye giren bir yedek olarak
 // tutuluyor, tamamen kaldırılmadı.
-const client = new OpenAI({
-  apiKey: config.AI_API_KEY,
-  baseURL: config.AI_BASE_URL,
-  // Zayıf/yavaş ağlarda (ör. telefon hotspot'u) BAŞARILI bir çağrının bile
-  // 25-30 sn sürdüğü ölçüldü — bkz. recipeAi.js'teki aynı gerekçe.
-  timeout: 45 * 1000,
-  // aiModelFallback.js zaten kendi zincirinde bir sonraki modele geçiyor —
-  // SDK'nın kendi varsayılan tekrar mekanizması (2 ek deneme) üst üste
-  // binmesin diye kapalı (bkz. recipeAi.js'teki aynı gerekçe).
-  maxRetries: 0,
-});
+// Zayıf/yavaş ağlarda başarılı bir çağrı bile 25-30 sn sürebiliyor — bkz.
+// recipeAi.js'teki aynı gerekçe. Yedek sağlayıcı için bkz. aiProviders.js.
+const aiStages = createAiStages({ timeout: 45 * 1000 });
 
 const SYSTEM_PROMPT = `Sen bir Türkiye market fişinin OCR (metne dönüştürülmüş) çıktısını analiz edip
 SADECE gerçekten satın alınmış ürün kalemlerini çıkaran bir asistansın.
@@ -81,7 +73,7 @@ function isValidReceiptPayload(payload) {
 }
 
 async function parseReceiptWithAi(rawText) {
-  const response = await createChatCompletionWithFallback(client, config.AI_MODEL_CHAIN, {
+  const response = await createChatCompletionAcrossProviders(aiStages, {
     messages: [
       { role: "system", content: SYSTEM_PROMPT },
       { role: "user", content: rawText },
@@ -93,9 +85,6 @@ async function parseReceiptWithAi(rawText) {
     // yol açar.
     max_tokens: 8000,
     response_format: { type: "json_object" },
-    // bkz. recipeAi.js ve config.js — Gemini'nin uzun "düşünme" aşamasını
-    // kısaltıyor.
-    ...config.AI_EXTRA_PARAMS,
   }, { deadlineMs: config.AI_CHAIN_DEADLINE_MS.receipt });
 
   const content = response.choices[0].message.content;

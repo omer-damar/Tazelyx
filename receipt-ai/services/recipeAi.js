@@ -1,30 +1,23 @@
-const OpenAI = require("openai");
 const config = require("../config");
 const { normalizeProductName } = require("./shelfLife");
-const { createChatCompletionWithFallback } = require("./aiModelFallback");
+const { createChatCompletionAcrossProviders } = require("./aiModelFallback");
+const { createAiStages } = require("./aiProviders");
 
 // AI sağlayıcısı config.js üzerinden (AI_PROVIDER ile) seçiliyor. Gemini/Groq
 // ikisi de OpenAI-uyumlu bir endpoint sunduğu için, sağlayıcı değişse bile
 // bu dosyanın geri kalanı (şema doğrulama, hata ayrıştırma, malzeme filtresi)
 // hiç değişmeden çalışmaya devam ediyor.
-const client = new OpenAI({
-  apiKey: config.AI_API_KEY,
-  baseURL: config.AI_BASE_URL,
-  // Zayıf/yavaş ağlarda (ör. telefon hotspot'u) BAŞARILI bir çağrının bile
-  // 25-30 sn sürdüğü ölçüldü — 30 sn'lik bir zaman aşımı bu durumda başarılı
-  // olacak bir çağrıyı bile tam sınırda kesiyordu. 45 sn'ye çıkarıldı; aksi
-  // halde AI servisi beklenenden yavaş yanıt verirse istek süresiz asılı
-  // kalabilir.
-  timeout: 45 * 1000,
-  // openai SDK'sı varsayılan olarak başarısız istekleri kendi içinde 2 kez
-  // daha (artan bekleme süreleriyle) tekrar dener. aiModelFallback.js zaten
-  // KENDİ zincirinde bir sonraki modele geçiyor — ikisi üst üste binince
-  // (4 model x kendi içinde 3 deneme) toplam süre istemcinin 45 sn'lik
-  // zaman aşımını kolayca aşabiliyordu (gerçek bir kullanıcı raporuydu:
-  // bazen çalışıyor bazen "zaman aşımı" veriyordu — kaç modelin kaçıncı iç
-  // denemede başarılı/başarısız olduğuna bağlı olarak süre değişiyordu).
-  maxRetries: 0,
-});
+// Birincil sağlayıcı + (anahtarı varsa) yedek sağlayıcı istemcileri — bkz.
+// services/aiProviders.js.
+//
+// Zayıf/yavaş ağlarda (ör. telefon hotspot'u) BAŞARILI bir çağrının bile
+// 25-30 sn sürdüğü ölçüldü — 30 sn'lik bir zaman aşımı bu durumda başarılı
+// olacak bir çağrıyı bile tam sınırda kesiyordu. 45 sn'ye çıkarıldı; aksi
+// halde AI servisi beklenenden yavaş yanıt verirse istek süresiz asılı
+// kalabilir. SDK'nın kendi tekrar denemeleri kapalı: aiModelFallback.js
+// sıradaki modele geçiyor, ikisi üst üste binince (4 model x 3 deneme)
+// süre istemcinin bekleme süresini aşıyordu (gerçek kullanıcı raporu).
+const aiStages = createAiStages({ timeout: 45 * 1000 });
 
 // Bu sistem promptu, "Akıllı Kiler" projesinin asıl amacına (kilerdeki
 // ürünleri bozulmadan önce değerlendirip gıda israfını azaltmak) göre
@@ -73,7 +66,7 @@ function isValidRecipesPayload(payload) {
 }
 
 async function generateRecipeSuggestions(prompt) {
-  const response = await createChatCompletionWithFallback(client, config.AI_MODEL_CHAIN, {
+  const response = await createChatCompletionAcrossProviders(aiStages, {
     messages: [
       {
         role: "system",
@@ -93,8 +86,8 @@ async function generateRecipeSuggestions(prompt) {
     max_tokens: 8000,
     response_format: { type: "json_object" },
     // Sağlayıcıya özel ek parametreler (Gemini için reasoning_effort: "low" —
-    // aksi halde "düşünme" aşaması 30-90+ sn sürebiliyor, bkz. config.js).
-    ...config.AI_EXTRA_PARAMS,
+    // aksi halde "düşünme" aşaması 30-90+ sn sürebiliyor, bkz. config.js)
+    // her sağlayıcıya ayrı ayrı aiModelFallback.js'te ekleniyor.
   }, { deadlineMs: config.AI_CHAIN_DEADLINE_MS.recipes });
 
   const content = response.choices[0].message.content;

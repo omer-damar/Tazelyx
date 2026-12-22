@@ -140,4 +140,72 @@ async function createChatCompletionWithFallback(
   throw lastError;
 }
 
-module.exports = { createChatCompletionWithFallback, MIN_ATTEMPT_MS };
+function allModelsCoolingDown(modelChain) {
+  const now = Date.now();
+  return modelChain.every((model) => {
+    const expiresAt = quotaCooldownUntil.get(model);
+    return Boolean(expiresAt && expiresAt > now);
+  });
+}
+
+// Birincil sağlayıcının TÜM model zinciri başarısız olursa sıradaki
+// sağlayıcıya (ör. Gemini → Groq) geçer. stages: [{ name, client,
+// modelChain, extraParams }] — services/aiProviders.js üretir. Her
+// sağlayıcı kendi modelleri arasında yukarıdaki zincir mantığını aynen
+// kullanır; extraParams (ör. reasoning_effort) her sağlayıcıya ayrı eklenir.
+//
+// Gerçek olay (22.12.2026): Gemini'nin dört modeli de aynı anda 429/503/
+// yanıtsızdı; tarif önerisi tamamen kullanılamaz hale geldi.
+//
+// Arkada yedek sağlayıcı varsa toplam bütçeden ona RESERVE_FOR_NEXT_MS
+// ayrılır (model zincirindeki aynı gerekçe). Bir sağlayıcının bütün modelleri
+// kota cooldown'undaysa ve arkada yedek varsa o sağlayıcı hiç denenmez.
+async function createChatCompletionAcrossProviders(stages, requestOptions, { deadlineMs } = {}) {
+  const startedAt = Date.now();
+  let lastError;
+
+  for (const [index, stage] of stages.entries()) {
+    const hasLaterStage = stages
+      .slice(index + 1)
+      .some((later) => !allModelsCoolingDown(later.modelChain));
+
+    if (hasLaterStage && allModelsCoolingDown(stage.modelChain)) {
+      console.warn(`AI sağlayıcısı "${stage.name}" kota nedeniyle atlanıyor, yedeğe geçiliyor`);
+      continue;
+    }
+
+    let stageDeadlineMs;
+    if (deadlineMs) {
+      const remaining = deadlineMs - (Date.now() - startedAt);
+      if (lastError && remaining < MIN_ATTEMPT_MS) break;
+      stageDeadlineMs =
+        hasLaterStage && remaining - RESERVE_FOR_NEXT_MS >= MIN_ATTEMPT_MS
+          ? remaining - RESERVE_FOR_NEXT_MS
+          : remaining;
+    }
+
+    try {
+      return await createChatCompletionWithFallback(
+        stage.client,
+        stage.modelChain,
+        { ...requestOptions, ...(stage.extraParams || {}) },
+        { deadlineMs: stageDeadlineMs }
+      );
+    } catch (error) {
+      if (!hasLaterStage || !isRetryableWithAnotherModel(error)) throw error;
+      lastError = error;
+      console.warn(
+        `AI sağlayıcısı "${stage.name}" kullanılamadı (${error.status ?? error.constructor.name}), yedek sağlayıcıya geçiliyor...`
+      );
+    }
+  }
+
+  throw lastError;
+}
+
+module.exports = {
+  createChatCompletionWithFallback,
+  createChatCompletionAcrossProviders,
+  MIN_ATTEMPT_MS,
+  RESERVE_FOR_NEXT_MS,
+};
