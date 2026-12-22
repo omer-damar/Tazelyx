@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, RefreshControl, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { AdminControls } from "@/components/AdminControls";
 import { EXPIRING_SOON_DAYS } from "@/components/ExpireBadge";
 import { useAuth } from "@/context/AuthContext";
 import {
@@ -10,7 +11,9 @@ import {
   getAdminAiUsage,
   getAdminErrors,
   getAdminOverview,
+  getAdminSettings,
   type AdminAiUsage,
+  type AdminSettings,
   type AdminOverview,
   type AdminServerError,
 } from "@/lib/api";
@@ -250,18 +253,21 @@ export default function AdminScreen() {
   const [overview, setOverview] = useState<AdminOverview | null>(null);
   const [aiUsage, setAiUsage] = useState<AdminAiUsage | null>(null);
   const [serverErrors, setServerErrors] = useState<AdminServerError[] | null>(null);
+  const [settings, setSettings] = useState<AdminSettings | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
 
   const load = useCallback(async () => {
     if (!token) return;
     try {
-      const [nextOverview, nextAi, nextErrors] = await Promise.all([
+      const [nextOverview, nextAi, nextErrors, nextSettings] = await Promise.all([
         getAdminOverview(token),
         getAdminAiUsage(token),
         getAdminErrors(token),
+        getAdminSettings(token),
       ]);
       setOverview(nextOverview);
+      setSettings(nextSettings);
       setAiUsage(nextAi);
       setServerErrors(nextErrors.errors);
       setError(null);
@@ -303,13 +309,20 @@ export default function AdminScreen() {
         <View className="flex-row items-start gap-2 bg-emerald-50 dark:bg-emerald-500/10 rounded-xl px-3 py-2.5">
           <Ionicons name="lock-closed-outline" size={16} color="#047857" />
           <Text className="text-emerald-800 dark:text-emerald-200 text-xs flex-1">
-            Yalnızca toplam sayılar gösterilir; kullanıcıların e-postaları, kilerleri ve tarifleri
-            bu ekranda yer almaz.
+            Bu ekranda yalnızca toplam sayılar gösterilir; e-postalar yalnızca "Hesapları yönet"
+            ekranında görünür, kilerler ve tarifler hiçbir yerde gösterilmez.
           </Text>
         </View>
 
         {error ? (
           <Text className="text-red-500 text-sm text-center mt-6">{error}</Text>
+        ) : null}
+
+        {token && settings ? (
+          <>
+            <SectionTitle>Kontrol</SectionTitle>
+            <AdminControls token={token} settings={settings} onChange={setSettings} />
+          </>
         ) : null}
 
         {users && impact ? (

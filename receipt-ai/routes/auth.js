@@ -1,11 +1,7 @@
 const express = require("express");
 const rateLimit = require("express-rate-limit");
 const User = require("../models/User");
-const Product = require("../models/Product");
-const ConsumptionLog = require("../models/ConsumptionLog");
-const UploadedReceipt = require("../models/UploadedReceipt");
-const ShoppingList = require("../models/ShoppingList");
-const SavedRecipe = require("../models/SavedRecipe");
+const { deleteUserWithData } = require("../services/accountDeletion");
 const {
   hashPassword,
   comparePassword,
@@ -15,7 +11,7 @@ const {
 } = require("../services/auth");
 const { sendVerificationEmail, sendPasswordResetEmail } = require("../services/email");
 const { renderResetPasswordPage, renderVerifyEmailPage } = require("../services/htmlPage");
-const { requireAuth } = require("../middleware/auth");
+const { requireAuth, SUSPENDED_MESSAGE } = require("../middleware/auth");
 const { safeErrorDetail } = require("../utils/errorResponse");
 const config = require("../config");
 
@@ -219,6 +215,10 @@ router.post("/login", authRateLimiter, async (req, res) => {
       });
     }
 
+    if (user.suspended) {
+      return res.status(403).json({ message: SUSPENDED_MESSAGE, code: "ACCOUNT_SUSPENDED" });
+    }
+
     const token = signToken(user._id.toString());
 
     res.json({
@@ -316,12 +316,6 @@ router.post("/reset-password", async (req, res) => {
   }
 });
 
-// Hesap silme, /api/auth'un geri kalanının aksine (herkese açık — kayıt/
-// giriş henüz token gerektirmiyor) requireAuth GEREKTİRİYOR — kendi
-// hesabından başkasını silememesi için req.userId'nin geçerli bir token'dan
-// gelmesi şart. Kullanıcının TÜM verisi (ürünler, tüketim logları, fiş
-// tekrar-tespit kayıtları) hesapla BİRLİKTE kalıcı olarak siliniyor —
-// "yetim" (sahipsiz userId'li) kayıt bırakmıyoruz.
 // Oturum açıkken güncel kullanıcı bilgisi (ör. sonradan verilen yönetici
 // rolü, uygulama yeniden giriş yapmadan da görsün).
 router.get("/me", requireAuth, async (req, res) => {
@@ -337,19 +331,15 @@ router.get("/me", requireAuth, async (req, res) => {
   }
 });
 
+// Hesap silme, /api/auth'un geri kalanının aksine (herkese açık — kayıt/
+// giriş henüz token gerektirmiyor) requireAuth GEREKTİRİYOR — kendi
+// hesabından başkasını silememesi için req.userId'nin geçerli bir token'dan
+// gelmesi şart. Kullanıcının TÜM verisi (ürünler, tüketim logları, fiş
+// tekrar-tespit kayıtları) hesapla BİRLİKTE kalıcı olarak siliniyor —
+// "yetim" (sahipsiz userId'li) kayıt bırakmıyoruz.
 router.delete("/account", requireAuth, async (req, res) => {
   try {
-    const { userId } = req;
-
-    await Promise.all([
-      Product.deleteMany({ userId }),
-      ConsumptionLog.deleteMany({ userId }),
-      UploadedReceipt.deleteMany({ userId }),
-      ShoppingList.deleteMany({ userId }),
-      SavedRecipe.deleteMany({ userId }),
-    ]);
-
-    const deletedUser = await User.findByIdAndDelete(userId);
+    const deletedUser = await deleteUserWithData(req.userId);
 
     if (!deletedUser) {
       return res.status(404).json({ message: "Hesap bulunamadı." });

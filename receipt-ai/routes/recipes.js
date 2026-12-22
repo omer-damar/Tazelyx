@@ -25,6 +25,8 @@ const { safeErrorDetail } = require("../utils/errorResponse");
 const { userRateLimit } = require("../middleware/userRateLimit");
 const { dailyLimit } = require("../middleware/dailyLimit");
 const { createDailyQuota, registerDailyQuota } = require("../services/dailyQuota");
+const { requireAiEnabled } = require("../middleware/aiEnabled");
+const { AiDisabledError } = require("../services/aiModelFallback");
 const config = require("../config");
 
 const router = express.Router();
@@ -54,7 +56,11 @@ function validateRecipeOptions(req, res, next) {
   }
 }
 
-router.get("/suggest", validateRecipeOptions, recipeSuggestLimiter, recipeDailyLimit, async (req, res) => {
+const recipeAiEnabled = requireAiEnabled(
+  "Tarif önerisi şu an bakım nedeniyle geçici olarak kapalı. Lütfen daha sonra tekrar dene."
+);
+
+router.get("/suggest", validateRecipeOptions, recipeAiEnabled, recipeSuggestLimiter, recipeDailyLimit, async (req, res) => {
   try {
     const options = req.recipeOptions;
     const products = await getUsableForRecipeProducts(req.userId);
@@ -116,6 +122,13 @@ router.get("/suggest", validateRecipeOptions, recipeSuggestLimiter, recipeDailyL
     // bir 500 yerine kendi anlamına uygun HTTP koduyla ayrı ayrı ele alınır.
     if (error instanceof InvalidAiResponseError) {
       return res.status(502).json({ message: error.message });
+    }
+
+    if (error instanceof AiDisabledError) {
+      return res.status(503).json({
+        message: "Tarif önerisi şu an bakım nedeniyle geçici olarak kapalı. Lütfen daha sonra tekrar dene.",
+        code: "AI_DISABLED",
+      });
     }
 
     if (error instanceof OpenAI.APIConnectionTimeoutError) {

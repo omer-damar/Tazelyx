@@ -19,9 +19,14 @@ export class ApiError extends Error {
 // "Geçersiz veya süresi dolmuş token" döner. AuthContext, uygulama
 // açılışında bu handler'ı kaydedip token'ı temizleyerek kullanıcıyı otomatik
 // giriş ekranına düşürür.
-let onUnauthorized: (() => void) | null = null;
+// Sunucu oturumu bir sebeple kapattıysa (ör. hesap askıya alındı) code ve
+// message handler'a iletilir; giriş ekranı süresi dolmuş oturumdan ayırt
+// edebilsin.
+export type UnauthorizedInfo = { code?: string; message?: string };
 
-export function setUnauthorizedHandler(handler: (() => void) | null) {
+let onUnauthorized: ((info: UnauthorizedInfo) => void) | null = null;
+
+export function setUnauthorizedHandler(handler: ((info: UnauthorizedInfo) => void) | null) {
   onUnauthorized = handler;
 }
 
@@ -98,7 +103,7 @@ async function apiRequest<T>(
     // 401 dönebilir, bu durumla karıştırılmamalı (o ekranların kendi hata
     // gösterimi zaten var, oturum sonlandırma akışını tetiklememeli).
     if (response.status === 401 && token) {
-      onUnauthorized?.();
+      onUnauthorized?.({ code: data.code, message: data.message });
     }
     throw new ApiError(data.message || "Bir şeyler ters gitti.", response.status);
   }
@@ -567,4 +572,92 @@ export type AdminServerError = {
 
 export function getAdminErrors(token: string) {
   return apiRequest<{ errors: AdminServerError[] }>("/admin/errors", { token });
+}
+
+export type AnnouncementTone = "info" | "warning";
+
+export type Announcement = { text: string; tone: AnnouncementTone; updatedAt: string | null };
+
+export type DemoRefreshInfo = {
+  createdAt: string;
+  undoneAt: string | null;
+  summary: { deletedProducts: number; insertedProducts: number; insertedLogs: number };
+};
+
+export type AdminSettings = {
+  aiEnabled: boolean;
+  announcement: Announcement & { active: boolean };
+  demo?: { configured: boolean; accountFound: boolean; lastRefresh: DemoRefreshInfo | null };
+};
+
+export function getAdminSettings(token: string) {
+  return apiRequest<AdminSettings>("/admin/settings", { token });
+}
+
+export function updateAdminSettings(
+  token: string,
+  patch: { aiEnabled?: boolean; announcement?: { text: string; tone: AnnouncementTone; active: boolean } }
+) {
+  return apiRequest<AdminSettings>("/admin/settings", { method: "PUT", body: patch, token });
+}
+
+// Demo yenileme onlarca kayıt yazdığı için varsayılan süreden uzun bekler.
+export function refreshDemoAccount(token: string) {
+  return apiRequest<{ lastRefresh: DemoRefreshInfo }>("/admin/demo/refresh", {
+    method: "POST",
+    token,
+    timeoutMs: 60000,
+  });
+}
+
+export function undoDemoRefresh(token: string) {
+  return apiRequest<{ lastRefresh: DemoRefreshInfo }>("/admin/demo/undo", {
+    method: "POST",
+    token,
+    timeoutMs: 60000,
+  });
+}
+
+export type AdminUser = {
+  id: string;
+  email: string;
+  name: string;
+  emailVerified: boolean;
+  suspended: boolean;
+  role: "user" | "admin";
+  createdAt: string;
+  productCount: number;
+  isSelf: boolean;
+};
+
+export function getAdminUsers(token: string, query = "") {
+  const search = query.trim() ? `?q=${encodeURIComponent(query.trim())}` : "";
+  return apiRequest<{ total: number; users: AdminUser[] }>(`/admin/users${search}`, { token });
+}
+
+export function setUserSuspended(token: string, userId: string, suspended: boolean) {
+  return apiRequest<{ message: string }>(`/admin/users/${userId}/suspend`, {
+    method: "POST",
+    body: { suspended },
+    token,
+  });
+}
+
+export function resendUserVerification(token: string, userId: string) {
+  return apiRequest<{ message: string }>(`/admin/users/${userId}/resend-verification`, {
+    method: "POST",
+    token,
+  });
+}
+
+export function deleteUserAsAdmin(token: string, userId: string, confirmEmail: string) {
+  return apiRequest<{ message: string }>(`/admin/users/${userId}`, {
+    method: "DELETE",
+    body: { confirmEmail },
+    token,
+  });
+}
+
+export function getAnnouncement(token: string) {
+  return apiRequest<{ announcement: Announcement | null }>("/announcement", { token });
 }

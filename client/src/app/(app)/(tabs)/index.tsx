@@ -19,6 +19,7 @@ import {
 import Swipeable, { type SwipeableMethods } from "react-native-gesture-handler/ReanimatedSwipeable";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { AnnouncementBanner } from "@/components/AnnouncementBanner";
 import { AppHeader } from "@/components/AppHeader";
 import { EmptyState } from "@/components/EmptyState";
 import { daysUntil, EXPIRING_SOON_DAYS, ExpireBadge } from "@/components/ExpireBadge";
@@ -331,6 +332,7 @@ export default function PantryScreen() {
       />
       <SafeAreaView edges={["bottom"]} className="flex-1 bg-surface dark:bg-[#0B1220]">
       <View className="flex-1 px-4 pt-4">
+        <AnnouncementBanner />
         {isLoading ? (
           showSpinner ? (
             <View className="flex-1 items-center justify-center">

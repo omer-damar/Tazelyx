@@ -198,6 +198,25 @@ function getQuotaCooldowns(now = Date.now()) {
     .map(([model, until]) => ({ model, until: new Date(until).toISOString() }));
 }
 
+// Yönetim panelindeki acil durum anahtarı: AI kapalıyken hiçbir sağlayıcıya
+// istek gönderilmez, çağıranlar bu hatayı alır (fiş okuma kural tabanlı
+// okuyucuya, raf ömrü varsayılan süreye düşer; tarif önerisi 503 döner).
+class AiDisabledError extends Error {
+  constructor() {
+    super("AI özellikleri yönetici tarafından geçici olarak kapatıldı.");
+    this.name = "AiDisabledError";
+    this.status = 503;
+  }
+}
+
+// app.js veritabanındaki ayarı okuyan fonksiyonu bağlar; bağlanmamışsa
+// (birim testleri) AI her zaman açık sayılır.
+let availabilityCheck = null;
+
+function setAiAvailabilityCheck(check) {
+  availabilityCheck = check;
+}
+
 // AI çağrısı bitince (başarılı ya da değil) çağrılan kayıt fonksiyonu;
 // app.js veritabanına yazan sürümü bağlar. Bağlanmamışsa (birim testleri)
 // hiçbir şey yapılmaz. Kayıt hatası asla AI çağrısını etkilemez.
@@ -241,6 +260,8 @@ async function createChatCompletionAcrossProviders(
   requestOptions,
   { deadlineMs, service = "other" } = {}
 ) {
+  if (availabilityCheck && !(await availabilityCheck())) throw new AiDisabledError();
+
   const startedAt = Date.now();
   const trace = { provider: null, attempts: [] };
   try {
@@ -323,6 +344,8 @@ module.exports = {
   formatAiSource,
   getQuotaCooldowns,
   setAiUsageRecorder,
+  setAiAvailabilityCheck,
+  AiDisabledError,
   MIN_ATTEMPT_MS,
   RESERVE_FOR_NEXT_MS,
 };

@@ -53,6 +53,12 @@ const userSchema = new mongoose.Schema(
       enum: ["user", "admin"],
       default: "user",
     },
+    // Yönetim panelinden askıya alınan hesap giriş yapamaz, açık oturumları
+    // da kapanır (bkz. middleware/auth.js). Veriler silinmez.
+    suspended: {
+      type: Boolean,
+      default: false,
+    },
   },
   {
     timestamps: true,

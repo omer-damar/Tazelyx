@@ -93,8 +93,12 @@ export function AuthProvider({ children }: PropsWithChildren) {
   // setter'lar + sabit SecureStore çağrıları), bu yüzden bir kere kaydetmek
   // güvenli — her render'da yeniden kaydetmeye gerek yok.
   useEffect(() => {
-    setUnauthorizedHandler(() => {
-      setSessionExpiredMessage("Oturumun süresi doldu, tekrar giriş yapmalısın.");
+    setUnauthorizedHandler((info) => {
+      setSessionExpiredMessage(
+        info.code === "ACCOUNT_SUSPENDED" && info.message
+          ? info.message
+          : "Oturumun süresi doldu, tekrar giriş yapmalısın."
+      );
       signOut();
     });
     return () => setUnauthorizedHandler(null);

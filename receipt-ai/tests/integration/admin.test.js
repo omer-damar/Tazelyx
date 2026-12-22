@@ -23,6 +23,8 @@ const ConsumptionLog = require("../../models/ConsumptionLog");
 const AiUsageLog = require("../../models/AiUsageLog");
 const ServerErrorLog = require("../../models/ServerErrorLog");
 const { sanitizePath } = require("../../middleware/errorTracker");
+const { resetAppSettingsCache } = require("../../services/appSettings");
+const { sendVerificationEmail } = require("../../services/email");
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 let mongoServer;
@@ -38,6 +40,8 @@ afterAll(async () => {
 });
 
 afterEach(async () => {
+  resetAppSettingsCache();
+  delete process.env.DEMO_ACCOUNT_EMAIL;
   const collections = mongoose.connection.collections;
   await Promise.all(Object.values(collections).map((collection) => collection.deleteMany({})));
 });
@@ -219,5 +223,253 @@ describe("AI kullanımı ve sunucu hataları", () => {
   it("kaydedilen yolda sorgu dizesi ve kimlik numaraları yer almaz", () => {
     expect(sanitizePath("/api/products/665f1a2b3c4d5e6f7a8b9c0d?token=abc")).toBe("/api/products/:id");
     expect(sanitizePath("/api/auth/verify/" + "a".repeat(40))).toBe("/api/auth/verify/:token");
+  });
+});
+
+const auth = (token) => ({ Authorization: `Bearer ${token}` });
+
+describe("acil durum anahtarları ve duyuru", () => {
+  it("normal kullanıcı ayarları göremez ve değiştiremez", async () => {
+    const { token } = await login("u@example.com");
+    await request(app).get("/api/admin/settings").set(auth(token)).expect(403);
+    await request(app).put("/api/admin/settings").set(auth(token)).send({ aiEnabled: false }).expect(403);
+  });
+
+  it("AI kapatılınca tarif önerisi 503 döner, açılınca engel kalkar", async () => {
+    const admin = await loginAsAdmin();
+    const user = await login("u@example.com");
+
+    const initial = await request(app).get("/api/admin/settings").set(auth(admin.token)).expect(200);
+    expect(initial.body.aiEnabled).toBe(true);
+
+    await request(app).put("/api/admin/settings").set(auth(admin.token)).send({ aiEnabled: false }).expect(200);
+    const blocked = await request(app).get("/api/recipes/suggest").set(auth(user.token)).expect(503);
+    expect(blocked.body.code).toBe("AI_DISABLED");
+
+    await request(app).put("/api/admin/settings").set(auth(admin.token)).send({ aiEnabled: true }).expect(200);
+    const res = await request(app).get("/api/recipes/suggest").set(auth(user.token));
+    expect(res.body.code).not.toBe("AI_DISABLED");
+  });
+
+  it("yayındaki duyuru giriş yapmış kullanıcılara döner, kapatılınca null olur", async () => {
+    const admin = await loginAsAdmin();
+    const user = await login("u@example.com");
+
+    let res = await request(app).get("/api/announcement").set(auth(user.token)).expect(200);
+    expect(res.body.announcement).toBeNull();
+
+    await request(app)
+      .put("/api/admin/settings")
+      .set(auth(admin.token))
+      .send({ announcement: { text: "  Bu akşam bakım var.  ", tone: "warning", active: true } })
+      .expect(200);
+    res = await request(app).get("/api/announcement").set(auth(user.token)).expect(200);
+    expect(res.body.announcement).toMatchObject({ text: "Bu akşam bakım var.", tone: "warning" });
+
+    await request(app)
+      .put("/api/admin/settings")
+      .set(auth(admin.token))
+      .send({ announcement: { text: "Bu akşam bakım var.", tone: "warning", active: false } })
+      .expect(200);
+    res = await request(app).get("/api/announcement").set(auth(user.token)).expect(200);
+    expect(res.body.announcement).toBeNull();
+  });
+
+  it("geçersiz duyuruları reddeder", async () => {
+    const admin = await loginAsAdmin();
+    await request(app)
+      .put("/api/admin/settings")
+      .set(auth(admin.token))
+      .send({ announcement: { text: "", active: true } })
+      .expect(400);
+    await request(app)
+      .put("/api/admin/settings")
+      .set(auth(admin.token))
+      .send({ announcement: { text: "a".repeat(281), active: true } })
+      .expect(400);
+    await request(app).put("/api/admin/settings").set(auth(admin.token)).send({ aiEnabled: "hayır" }).expect(400);
+  });
+});
+
+describe("hesap işlemleri", () => {
+  it("hesapları e-posta, ürün sayısı ve durumla listeler; aramayla süzer", async () => {
+    const admin = await loginAsAdmin();
+    const user = await login("ayse@example.com");
+    await login("mehmet@example.com", { verified: false });
+    await Product.create({ userId: user.userId, name: "süt", quantity: 1, unit: "lt" });
+
+    const res = await request(app).get("/api/admin/users").set(auth(admin.token)).expect(200);
+    expect(res.body.total).toBe(3);
+    const ayse = res.body.users.find((u) => u.email === "ayse@example.com");
+    expect(ayse).toMatchObject({ productCount: 1, emailVerified: true, suspended: false, isSelf: false });
+    expect(res.body.users.find((u) => u.email === "admin@example.com").isSelf).toBe(true);
+    expect(JSON.stringify(res.body)).not.toContain("passwordHash");
+
+    const filtered = await request(app).get("/api/admin/users?q=MEH").set(auth(admin.token)).expect(200);
+    expect(filtered.body.users.map((u) => u.email)).toEqual(["mehmet@example.com"]);
+  });
+
+  it("askıya alınan hesabın açık oturumu kapanır ve giriş yapamaz; askı kalkınca döner", async () => {
+    const admin = await loginAsAdmin();
+    const user = await login("u@example.com");
+
+    await request(app)
+      .post(`/api/admin/users/${user.userId}/suspend`)
+      .set(auth(admin.token))
+      .send({ suspended: true })
+      .expect(200);
+
+    const me = await request(app).get("/api/auth/me").set(auth(user.token)).expect(401);
+    expect(me.body.code).toBe("ACCOUNT_SUSPENDED");
+    const loginRes = await request(app)
+      .post("/api/auth/login")
+      .send({ email: "u@example.com", password: "password123" })
+      .expect(403);
+    expect(loginRes.body.code).toBe("ACCOUNT_SUSPENDED");
+
+    await request(app)
+      .post(`/api/admin/users/${user.userId}/suspend`)
+      .set(auth(admin.token))
+      .send({ suspended: false })
+      .expect(200);
+    await request(app).get("/api/auth/me").set(auth(user.token)).expect(200);
+  });
+
+  it("yönetici kendini ya da başka bir yöneticiyi askıya alamaz ve silemez", async () => {
+    const admin = await loginAsAdmin();
+    const other = await loginAsAdmin("admin2@example.com");
+
+    await request(app)
+      .post(`/api/admin/users/${admin.userId}/suspend`)
+      .set(auth(admin.token))
+      .send({ suspended: true })
+      .expect(400);
+    await request(app)
+      .delete(`/api/admin/users/${other.userId}`)
+      .set(auth(admin.token))
+      .send({ confirmEmail: "admin2@example.com" })
+      .expect(400);
+  });
+
+  it("doğrulanmamış hesaba doğrulama e-postasını yeniden gönderir", async () => {
+    const admin = await loginAsAdmin();
+    await login("yeni@example.com", { verified: false });
+    const target = await User.findOne({ email: "yeni@example.com" });
+    sendVerificationEmail.mockClear();
+
+    await request(app)
+      .post(`/api/admin/users/${target._id}/resend-verification`)
+      .set(auth(admin.token))
+      .expect(200);
+    expect(sendVerificationEmail).toHaveBeenCalledWith("yeni@example.com", expect.any(String));
+
+    await request(app)
+      .post(`/api/admin/users/${admin.userId}/resend-verification`)
+      .set(auth(admin.token))
+      .expect(409);
+  });
+
+  it("silme, e-posta onayı eşleşince hesabı ve verilerini kaldırır", async () => {
+    const admin = await loginAsAdmin();
+    const user = await login("sil@example.com");
+    await Product.create({ userId: user.userId, name: "süt", quantity: 1, unit: "lt" });
+
+    await request(app)
+      .delete(`/api/admin/users/${user.userId}`)
+      .set(auth(admin.token))
+      .send({ confirmEmail: "baska@example.com" })
+      .expect(400);
+    expect(await User.exists({ _id: user.userId })).toBeTruthy();
+
+    await request(app)
+      .delete(`/api/admin/users/${user.userId}`)
+      .set(auth(admin.token))
+      .send({ confirmEmail: "SIL@example.com" })
+      .expect(200);
+    expect(await User.exists({ _id: user.userId })).toBeNull();
+    expect(await Product.countDocuments({ userId: user.userId })).toBe(0);
+  });
+
+  it("geçersiz kimlik 404 döner", async () => {
+    const admin = await loginAsAdmin();
+    await request(app)
+      .post("/api/admin/users/bozuk-id/suspend")
+      .set(auth(admin.token))
+      .send({ suspended: true })
+      .expect(404);
+  });
+});
+
+describe("demo hesabı yenileme", () => {
+  it("DEMO_ACCOUNT_EMAIL tanımlı değilse yenileme reddedilir", async () => {
+    const admin = await loginAsAdmin();
+    const res = await request(app).post("/api/admin/demo/refresh").set(auth(admin.token)).expect(400);
+    expect(res.body.message).toContain("DEMO_ACCOUNT_EMAIL");
+    const settings = await request(app).get("/api/admin/settings").set(auth(admin.token)).expect(200);
+    expect(settings.body.demo.configured).toBe(false);
+  });
+
+  it("yalnızca demo hesabını yeniler, aynı günleri iki kez eklemez ve geri alınabilir", async () => {
+    const admin = await loginAsAdmin();
+    const demo = await login("demo@example.com");
+    const bystander = await login("baskasi@example.com");
+    process.env.DEMO_ACCOUNT_EMAIL = "Demo@Example.com";
+
+    const expiredProduct = await Product.create({
+      userId: demo.userId,
+      name: "eski yoğurt",
+      quantity: 1,
+      unit: "kg",
+      effectiveExpireDate: new Date(Date.now() - 2 * DAY_MS),
+    });
+    await Product.create({ userId: bystander.userId, name: "bayat ekmek", quantity: 1, unit: "adet",
+      effectiveExpireDate: new Date(Date.now() - 2 * DAY_MS) });
+
+    const first = await request(app).post("/api/admin/demo/refresh").set(auth(admin.token)).expect(200);
+    expect(first.body.lastRefresh.summary.deletedProducts).toBe(1);
+    expect(first.body.lastRefresh.summary.insertedProducts).toBeGreaterThan(30);
+    expect(first.body.lastRefresh.summary.insertedLogs).toBeGreaterThan(60);
+    expect(await Product.exists({ _id: expiredProduct._id })).toBeNull();
+    expect(await Product.countDocuments({ userId: bystander.userId })).toBe(1);
+    // Geçmiş gerçekten geçmişe yayılmış olmalı (veritabanı createdAt'i ezmemeli).
+    const oldestLog = await ConsumptionLog.findOne({ userId: demo.userId }).sort({ createdAt: 1 });
+    expect(Date.now() - oldestLog.createdAt.getTime()).toBeGreaterThan(50 * DAY_MS);
+    const newProduct = await Product.findOne({ userId: demo.userId, name: "süt" });
+    expect(Date.now() - newProduct.createdAt.getTime()).toBeGreaterThan(DAY_MS / 2);
+
+    const logsAfterFirst = await ConsumptionLog.countDocuments({ userId: demo.userId });
+    const productsAfterFirst = await Product.countDocuments({ userId: demo.userId });
+    const second = await request(app).post("/api/admin/demo/refresh").set(auth(admin.token)).expect(200);
+    expect(second.body.lastRefresh.summary.insertedProducts).toBe(0);
+    expect(await ConsumptionLog.countDocuments({ userId: demo.userId })).toBeLessThan(logsAfterFirst + 10);
+
+    await request(app).post("/api/admin/demo/undo").set(auth(admin.token)).expect(200);
+    expect(await ConsumptionLog.countDocuments({ userId: demo.userId })).toBe(logsAfterFirst);
+    expect(await Product.countDocuments({ userId: demo.userId })).toBe(productsAfterFirst);
+    await request(app).post("/api/admin/demo/undo").set(auth(admin.token)).expect(409);
+
+    const settings = await request(app).get("/api/admin/settings").set(auth(admin.token)).expect(200);
+    expect(settings.body.demo).toMatchObject({ configured: true, accountFound: true });
+    expect(settings.body.demo.lastRefresh.undoneAt).not.toBeNull();
+  });
+
+  it("geri alma, silinen tarihi geçmiş ürünleri geri getirir", async () => {
+    const admin = await loginAsAdmin();
+    const demo = await login("demo@example.com");
+    process.env.DEMO_ACCOUNT_EMAIL = "demo@example.com";
+    const expiredProduct = await Product.create({
+      userId: demo.userId,
+      name: "eski yoğurt",
+      quantity: 1,
+      unit: "kg",
+      effectiveExpireDate: new Date(Date.now() - 2 * DAY_MS),
+    });
+
+    await request(app).post("/api/admin/demo/refresh").set(auth(admin.token)).expect(200);
+    await request(app).post("/api/admin/demo/undo").set(auth(admin.token)).expect(200);
+
+    expect(await Product.countDocuments({ userId: demo.userId })).toBe(1);
+    expect(await Product.exists({ _id: expiredProduct._id })).toBeTruthy();
+    expect(await ConsumptionLog.countDocuments({ userId: demo.userId })).toBe(0);
   });
 });

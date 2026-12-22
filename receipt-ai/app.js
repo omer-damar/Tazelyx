@@ -14,10 +14,12 @@ const wasteScoreRoute = require("./routes/wasteScore");
 const shoppingListRoute = require("./routes/shoppingList");
 const predictionsRoute = require("./routes/predictions");
 const adminRoute = require("./routes/admin");
+const announcementRoute = require("./routes/announcement");
 const { requireAuth } = require("./middleware/auth");
 const { requireAdmin } = require("./middleware/admin");
 const { trackServerErrors } = require("./middleware/errorTracker");
-const { setAiUsageRecorder } = require("./services/aiModelFallback");
+const { setAiUsageRecorder, setAiAvailabilityCheck } = require("./services/aiModelFallback");
+const { isAiEnabled } = require("./services/appSettings");
 const { recordAiUsage } = require("./services/aiUsage");
 const { safeErrorDetail } = require("./utils/errorResponse");
 
@@ -93,6 +95,8 @@ app.use(express.json());
 // Yönetim paneli için: AI çağrılarının özeti ve 5xx hatalar kaydedilir
 // (kişisel veri içermez; bkz. models/AiUsageLog.js, models/ServerErrorLog.js).
 setAiUsageRecorder(recordAiUsage);
+// Panelden kapatılabilen AI anahtarı. Ayar okunamazsa AI açık sayılır.
+setAiAvailabilityCheck(() => isAiEnabled().catch(() => true));
 app.use(trackServerErrors);
 
 app.get("/", (req, res) => {
@@ -129,6 +133,7 @@ app.use("/api/shopping-list", requireAuth, shoppingListRoute);
 app.use("/api/predictions", requireAuth, predictionsRoute);
 // Yönetim paneli: yalnızca rolü "admin" olan hesaplar (bkz. middleware/admin.js).
 app.use("/api/admin", requireAuth, requireAdmin, adminRoute);
+app.use("/api/announcement", requireAuth, announcementRoute);
 
 // Tanımlı hiçbir route ile eşleşmeyen istekler için düzgün bir 404 yanıtı.
 // Bu middleware olmadan Express 5, bilinmeyen adresler için varsayılan
