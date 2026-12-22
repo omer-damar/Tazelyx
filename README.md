@@ -7,6 +7,10 @@ fotoğrafından ürünleri otomatik tanıyan ve israfı azaltmaya yönelik davra
 bildirim sunan bir akıllı kiler yönetim uygulamasıdır. React Native (Expo) tabanlı bir
 mobil istemci ve Node.js/Express tabanlı bir REST API'den oluşur.
 
+Sunucu bulutta (Render, Frankfurt) çalışır, veriler MongoDB Atlas'ta tutulur. Uygulama
+Expo Go'nun yanı sıra iPhone'a (imzasız IPA) ve Android'e (APK) kurulabilen bağımsız
+derlemeler olarak da dağıtılabilir.
+
 Bu proje bir bitirme tezi kapsamında geliştirilmiştir.
 
 ---
@@ -18,13 +22,19 @@ Bu proje bir bitirme tezi kapsamında geliştirilmiştir.
     <td align="center"><img src="docs/screenshots/giris.jpeg" width="200"><br><sub><b>Giriş</b></sub></td>
     <td align="center"><img src="docs/screenshots/kiler.jpeg" width="200"><br><sub><b>Kiler</b></sub></td>
     <td align="center"><img src="docs/screenshots/tara.jpeg" width="200"><br><sub><b>Fiş Tara</b></sub></td>
-    <td align="center"><img src="docs/screenshots/tarifler.jpeg" width="200"><br><sub><b>Tarifler</b></sub></td>
+    <td align="center"><img src="docs/screenshots/panel.jpeg" width="200"><br><sub><b>Panel</b></sub></td>
   </tr>
   <tr>
-    <td align="center"><img src="docs/screenshots/tarifler2.jpeg" width="200"><br><sub><b>Tarifler (devamı)</b></sub></td>
-    <td align="center"><img src="docs/screenshots/panel.jpeg" width="200"><br><sub><b>Panel</b></sub></td>
+    <td align="center"><img src="docs/screenshots/tarif-sihirbazi.jpeg" width="200"><br><sub><b>Tarif Sihirbazı</b></sub></td>
+    <td align="center"><img src="docs/screenshots/tarif-onerisi.jpeg" width="200"><br><sub><b>Tarif Önerisi</b></sub></td>
+    <td align="center"><img src="docs/screenshots/tarif-besin.jpeg" width="200"><br><sub><b>Besin Değerleri</b></sub></td>
+    <td align="center"><img src="docs/screenshots/tarif-yaptim.jpeg" width="200"><br><sub><b>"Bu tarifi yaptım"</b></sub></td>
+  </tr>
+  <tr>
     <td align="center"><img src="docs/screenshots/israfskoru1.jpeg" width="200"><br><sub><b>İsraf Skoru</b></sub></td>
     <td align="center"><img src="docs/screenshots/israfskoru2.jpeg" width="200"><br><sub><b>İsraf Skoru (devamı)</b></sub></td>
+    <td align="center"><img src="docs/screenshots/alisveris-listesi.jpeg" width="200"><br><sub><b>Alışveriş Listesi</b></sub></td>
+    <td align="center"><img src="docs/screenshots/yonetim-paneli.jpeg" width="200"><br><sub><b>Yönetim Paneli</b></sub></td>
   </tr>
 </table>
 
@@ -38,6 +48,7 @@ Bu proje bir bitirme tezi kapsamında geliştirilmiştir.
 - [Teknoloji Yığını](#teknoloji-yığını)
 - [Proje Yapısı](#proje-yapısı)
 - [Kurulum](#kurulum)
+- [Bulutta Çalıştırma ve Dağıtım](#bulutta-çalıştırma-ve-dağıtım)
 - [Ortam Değişkenleri](#ortam-değişkenleri)
 - [API Genel Bakış](#api-genel-bakış)
 
@@ -49,11 +60,15 @@ Bu proje bir bitirme tezi kapsamında geliştirilmiştir.
 - E-posta/şifre ile kayıt, e-posta onayı: mailde düğme, açılan sayfada "E-postamı onayla"
   düğmesiyle doğrulama (bağlantıya tıklamak tek başına hesabı onaylamaz)
 - Giriş — kayıtsız e-posta ve yanlış şifre için ayrı, net hata mesajları
+- Doğrulama e-postasını yeniden gönderme
 - Şifremi unuttum / şifre sıfırlama: mailde düğme, tarayıcıda (bilgisayar veya telefon)
   açılan şifre formu; token adreste `#` parçasında taşınır, sunucu kayıtlarına girmez ve
   sayfa açılınca adres çubuğundan silinir (süreli, tek kullanımlık, veritabanında özetli)
+  - Telefonda sayfadaki "uygulamada aç" bağlantısı, kurulu uygulamayı doğrudan şifre
+    belirleme ekranında açar (`tazelyx://` adresi)
 - JWT tabanlı oturum (7 gün geçerli); süresi dolduğunda kullanıcı otomatik olarak
-  giriş ekranına yönlendirilir ve nedeni açıkça belirtilir
+  giriş ekranına yönlendirilir ve nedeni açıkça belirtilir (hesap askıya alındıysa bu da
+  ayrıca söylenir)
 - Hesap silme — kullanıcıya ait tüm veriler (ürünler, tüketim geçmişi, fiş kayıtları)
   kalıcı olarak ve kademeli şekilde temizlenir
 
@@ -81,10 +96,19 @@ Bu proje bir bitirme tezi kapsamında geliştirilmiştir.
 
 ### 🍳 Tarifler (AI Önerisi)
 - Kilerdeki ürünlere göre AI destekli tarif önerileri
+- Tarif sihirbazı: öğün türü (kahvaltılık, çorba, ana yemek, salata/meze, atıştırmalık,
+  tatlı, tam menü, fark etmez), malzeme yaklaşımı (tarihi yaklaşanları kurtar / sadece
+  kilerimdekiler / birkaç eksik olabilir), en fazla hazırlama süresi (15 / 30 / 60 dk)
+  ve kişi sayısı seçilerek öneri istenir
 - Her öneri, kilerde en acil bozulacak malzemeyi hangi tarifin değerlendirdiğini
-  vurgular
+  vurgular; kilerde olmayan malzemeler ayrıca "eksik" olarak listelenir
+- Porsiyon başına tahmini besin değerleri (kalori, protein, karbonhidrat, yağ)
 - Gerçek, doğrulanabilir bir kaynak tarif linki (Tavily arama API'si) — AI'nin
   ürettiği tarifle karıştırılmadan, "ilgili gerçek tarif" olarak ayrıca sunulur
+- Beğenilen tarifleri kaydetme
+- "Bu tarifi yaptım": tarifin malzemeleri kilerdeki ürünlerle eşleştirilir, her ürün
+  için kilerden ne kadar düşüleceği önerilir (g → kg, ml → lt, bardak/kaşık yaklaşık
+  hacimle çevrilir); kullanıcı her satırı onaylamadan hiçbir şey düşülmez
 
 ### 📊 Panel
 - Toplam ürün, yakında bozulacak, manuel/tahmini tarihli, tükenmek üzere olan ürün
@@ -118,10 +142,30 @@ Bu proje bir bitirme tezi kapsamında geliştirilmiştir.
 - Hem son kullanma hem tükenme tahminleri için cihaz üzerinde zamanlanan yerel
   bildirimler (uzak push sunucusu gerektirmez, Expo Go'da da çalışır)
 
+### 🛠️ Yönetici Paneli
+Yalnızca yönetici rolündeki hesaplarda Ayarlar ekranında görünür; rol API'den
+değiştirilemez, veritabanına erişimi olan biri `npm run set-role` ile verir.
+- Genel bakış: kullanıcı sayıları ve tüm kullanıcıların israf etkisi (kurtarılan,
+  tüketilen, bozulan ürünler)
+- Yapay zekâ kullanımı: servislere ve yanıtı veren modele göre istek sayıları, günün
+  sınırlarından kalan haklar, kotası dolduğu için beklemeye alınan modeller
+- Son sunucu hataları (kasıtlı verilen yanıtlar, ör. bakım modu, hata sayılmaz)
+- Kontroller: yapay zekâ özelliklerini tek dokunuşla kapatma (bakım modu) ve tüm
+  kullanıcılara gösterilen bir duyuru yayınlama
+- Kullanıcı listesi: arama, hesabı askıya alma/askıdan çıkarma, doğrulama e-postasını
+  yeniden gönderme, hesabı silme
+- Demo hesabını sunuma hazır örnek verilerle tek dokunuşla yenileme ve geri alma
+- İşlem geçmişi: yöneticinin yaptığı her işlem kaydedilir (hedef e-postalar maskeli,
+  kayıtlar 365 gün tutulur)
+
 ### 🎨 Diğer
 - Sistem / Açık / Koyu tema desteği, tüm ekranlarda tutarlı uygulanmış
 - Uçtan uca özel tasarlanmış arayüz: cam efektli (glassmorphism) giriş ekranları,
   yüzen özel tab bar, özel header bileşenleri
+- Bulut sunucusu uykudan uyanırken bağlantı hatası yerine "Sunucu uyanıyor…" notu
+  gösterilir (bkz. Mimari)
+- Kurulu uygulamada sunucu adresi giriş ekranından değiştirilebilir; adres kaydedilmeden
+  önce gerçekten Tazelyx sunucusu olduğu doğrulanır
 
 ---
 
@@ -149,6 +193,22 @@ Projede karşılaşılan ve bilinçli olarak çözülen bazı mühendislik probl
 - **İyimser güncellemeler + geri al** — Kaydırarak silme işlemleri anında arayüzden
   kaldırılır, arka planda 4 saniyelik bir pencerede gerçek silme isteği gönderilir;
   bu süre içinde "Geri Al" ile işlem iptal edilebilir.
+- **AI model zinciri ve yedek sağlayıcı** — Bir modelin kotası dolar ya da yanıt
+  vermezse sıradaki modele geçilir; Gemini modellerinin hepsi kullanılamazsa isteğe
+  bağlı yedek sağlayıcıya (Groq) düşülür. Kotası dolan model bir süre beklemeye alınır.
+- **Maliyet koruması** — AI kullanan uç noktalarda kullanıcı başına istek sınırı ve tüm
+  kullanıcılar için günlük tavanlar vardır. Tavan sayaçları MongoDB'de atomik olarak
+  (`findOneAndUpdate` + benzersiz indeks) tutulur; ücretsiz bulut sunucusu yeniden
+  başladığında sıfırlanmaz ve eşzamanlı isteklerde tavan aşılmaz. Yönetici, gerekirse AI
+  özelliklerini panelden tamamen kapatabilir.
+- **Uyuyan bulut sunucusuna dayanıklı istemci** — Render'ın ücretsiz katmanı 15 dakika
+  boşta kalan sunucuyu uyutur ve ilk istek onu yaklaşık bir dakikada uyandırır. Uygulama
+  açılışta sunucuyu arka planda uyandırır; sunucudan bir süredir yanıt alınmadıysa
+  istekler daha uzun bekler ve kullanıcıya bilgi notu gösterilir. Yerel ağ adresinde bu
+  davranış devre dışıdır, böylece yanlış ağdaki kullanıcı hatayı yine hızlıca görür.
+- **Güvenlik** — Güvenlik başlıkları (`helmet`), izinli kaynak listesiyle CORS, şifreler
+  `bcrypt` ile, e-posta doğrulama ve şifre sıfırlama token'ları veritabanında SHA-256
+  özetiyle saklanır; kaynak kodda ve repoda hiçbir IP adresi ya da sır bulunmaz.
 - **Basit, açıklanabilir algoritmalar** — İsraf skoru ve tüketim hızı tahmini, keyfi
   sabit puanlar yerine matematiksel olarak gerekçelendirilebilir (üstel sönüm, oran
   bazlı) formüllere dayanır — bir tez savunmasında kolayca açıklanabilir olması
@@ -178,34 +238,47 @@ Projede karşılaşılan ve bilinçli olarak çözülen bazı mühendislik probl
 | Veritabanı | MongoDB + Mongoose |
 | Kimlik doğrulama | JWT (`jsonwebtoken`), `bcryptjs` |
 | Dosya yükleme | `multer` |
-| E-posta | `nodemailer` |
+| E-posta | `nodemailer` (yerel), Brevo HTTPS API (bulut) |
 | OCR | Google Cloud Vision API |
-| AI (fiş ayrıştırma, tarif önerisi, raf ömrü tahmini) | Google Gemini (OpenAI uyumlu istemci üzerinden, `openai` SDK) |
+| AI (fiş ayrıştırma, tarif önerisi, raf ömrü tahmini) | Google Gemini, yedek olarak Groq (ikisi de OpenAI uyumlu istemci üzerinden, `openai` SDK) |
 | Gerçek tarif kaynağı arama | Tavily API |
+| Güvenlik | `helmet`, `express-rate-limit`, `cors` |
+
+### Altyapı
+| Katman | Teknoloji |
+|---|---|
+| Sunucu barındırma | Render (ücretsiz katman, Frankfurt), `render.yaml` Blueprint tanımı |
+| Veritabanı barındırma | MongoDB Atlas |
+| Sürekli entegrasyon | GitHub Actions: her push'ta testler; elle tetiklenen iOS derlemesi |
+| Testler | Jest, `supertest`, `mongodb-memory-server` |
 
 ---
 
 ## Proje Yapısı
 
 ```
-akilli-kiler/
+Tazelyx/
+├── .github/workflows/           # CI: testler (her push) + iOS imzasız IPA (elle)
+├── render.yaml                  # Render Blueprint: bulut sunucusu tanımı
 ├── client/                      # React Native (Expo) mobil uygulama
 │   └── src/
 │       ├── app/                 # Expo Router ekranları (dosya tabanlı yönlendirme)
-│       │   ├── (auth)/          # Giriş, kayıt, şifremi unuttum, e-posta onayı
+│       │   ├── (auth)/          # Giriş, kayıt, şifremi unuttum, e-posta onayı, sunucu adresi
 │       │   ├── reset-password   # Şifre sıfırlama (mail bağlantısı, oturumdan bağımsız açılır)
-│       │   └── (app)/
+│       │   └── (app)/           # Ayarlar, ürün ekle/düzenle, alışveriş listesi, yönetici paneli...
 │       │       └── (tabs)/      # Kiler, Fiş Tara, Tarifler, Panel
 │       ├── components/          # Paylaşılan UI bileşenleri
 │       ├── context/             # Auth / Tema / İsraf Skoru context'leri
-│       └── lib/                 # API istemcisi, yardımcı fonksiyonlar
+│       └── lib/                 # API istemcisi, yardımcı fonksiyonlar (+ __tests__)
 │
 └── receipt-ai/                  # Node.js/Express REST API
-    ├── routes/                  # Uç noktalar (auth, products, upload, recipes, ...)
+    ├── routes/                  # Uç noktalar (auth, products, upload, recipes, admin, ...)
     ├── services/                # İş mantığı (AI istemcileri, fiş ayrıştırıcılar, ...)
     │   └── parsers/             # Markete özel regex tabanlı yedek ayrıştırıcılar
     ├── models/                  # Mongoose şemaları
-    └── middleware/               # JWT doğrulama
+    ├── middleware/              # JWT, yönetici yetkisi, AI anahtarı, günlük sınır, hata kaydı
+    ├── tools/                   # Yönetici rolü verme betiği (npm run set-role)
+    └── tests/                   # Birim + entegrasyon testleri (bellek içi MongoDB)
 ```
 
 ---
@@ -213,7 +286,7 @@ akilli-kiler/
 ## Kurulum
 
 ### Gereksinimler
-- Node.js 22.13+ (Expo SDK 58'in alt sınırı; yalnızca sunucu için Mongoose 9 en az 20.19 ister)
+- Node.js 24+ (sunucunun `package.json`'daki `engines` alanı; Render da Node 24 kullanır)
 - MongoDB (yerel veya Atlas)
 - Bir Google Cloud Vision servis hesabı anahtarı (fiş OCR için)
 - Bir Gemini API anahtarı (AI destekli özellikler için)
@@ -244,20 +317,22 @@ iOS/Android emülatöründe çalıştırabilirsiniz. (`client/.npmrc` içindeki
 `legacy-peer-deps` ayarı, bir paketin isteğe bağlı peer bağımlılığı yüzünden
 `npm install`'ın çakışma hatası vermesini önler.)
 
-#### Yerel ağ IP adresi
+#### Yerel ağda sunucu adresi
 
-Telefon, bilgisayarınızdaki sunucuya ve Metro'ya yerel ağ IP'siyle ulaşır; bu yüzden
-**ağ (Wi-Fi/hotspot) her değiştiğinde** şu üç yer güncellenmelidir:
+Kaynak koda hiçbir IP adresi yazılmaz. Expo Go, sunucu adresini Metro'nun telefona
+verdiği adresten kendisi bulur (backend aynı bilgisayarda, 4000 portunda çalışır); ağ
+değişse de istemcide elle bir şey güncellemek gerekmez. Başka bir sunucu kullanmak için
+`client/.env.local` içinde `EXPO_PUBLIC_API_URL` tanımlanabilir.
 
-| Dosya | Değişken |
-|---|---|
-| `client/src/lib/config.ts` | `API_BASE_URL` (`http://<IP>:4000/api`) |
-| `receipt-ai/config.js` | `EXPO_APP_URL` yedek değeri (`exp://<IP>:8081`) |
-| `receipt-ai/.env` | `APP_BASE_URL` (`http://<IP>:4000`) |
+Yerelde yalnızca şu değerler bilgisayarın o anki yerel IP'sine göre ayarlanır:
 
-`.env` değiştiğinde sunucuyu elle yeniden başlatın (nodemon `.env`'i izlemez),
-Metro'yu da `npx expo start --lan --clear` ile açın. E-postadaki doğrulama ve şifre
-sıfırlama bağlantıları, mail gönderildiği andaki IP'yi içerir; ağ değiştikten sonra
+| Dosya | Değişken | Neden |
+|---|---|---|
+| `receipt-ai/.env` | `APP_BASE_URL` (`http://<IP>:4000`) | E-postalardaki doğrulama/sıfırlama bağlantıları |
+| `receipt-ai/.env` | `EXPO_APP_URL` (`exp://<IP>:8081`, isteğe bağlı) | Sıfırlama sayfasındaki "uygulamada aç" bağlantısının Expo Go'yu açması |
+
+`.env` değiştiğinde sunucuyu elle yeniden başlatın (nodemon `.env`'i izlemez).
+E-postadaki bağlantılar, mail gönderildiği andaki adresi içerir; ağ değiştikten sonra
 eski maillerin bağlantıları çalışmaz.
 
 ### Testler
@@ -274,11 +349,41 @@ rozette görünür. Testler hiçbir sır gerektirmez.
 
 ---
 
+## Bulutta Çalıştırma ve Dağıtım
+
+### Sunucu (Render + MongoDB Atlas)
+- Render panelinde **New > Blueprint** ile bu repo seçildiğinde sunucu `render.yaml`
+  içindeki ayarlarla kurulur. Gizli değerler (`MONGO_URI`, API anahtarları) dosyada yer
+  almaz, Render kurulum sırasında panelde ister; `JWT_SECRET` Render tarafından üretilir.
+- Google Vision servis hesabı JSON'u Render'da `google-vision.json` adlı bir
+  "Secret File" olarak eklenir.
+- `master` dalına yapılan her push Render'da otomatik olarak yayına alınır.
+- Bir hesaba yönetici rolü vermek için, `MONGO_URI` Atlas'ı gösterecek şekilde:
+  `npm run set-role -- <e-posta> admin`
+
+### Kurulabilir uygulama
+- **iPhone:** GitHub > Actions > "iOS imzasız IPA" > Run workflow. Çıkan imzasız `.ipa`,
+  Sideloadly gibi bir araçla kişinin kendi Apple hesabıyla imzalanarak kurulur (ücretsiz
+  Apple hesabıyla imza 7 gün geçerlidir).
+- **Android:** `client` klasöründe `npx expo prebuild --platform android`, ardından
+  `EXPO_PUBLIC_API_URL=https://<sunucu-adresi>/api` ortam değişkeniyle
+  `android/` içinde `./gradlew assembleRelease`.
+- Her iki derlemede de bulut sunucusunun adresi derleme anında gömülür; kurulu uygulama
+  açılır açılmaz ona bağlanır.
+
+---
+
 ## Ortam Değişkenleri
 
 Sunucu tarafının ihtiyaç duyduğu tüm değişkenler `receipt-ai/.env.example` içinde
 örneklenmiştir. Gerçek değerlerinizi içeren `.env` dosyası asla commit edilmemelidir
 (`.gitignore` ile hariç tutulmuştur).
+
+| Grup | Değişkenler |
+|---|---|
+| Zorunlu | `MONGO_URI`, `JWT_SECRET`, `GOOGLE_APPLICATION_CREDENTIALS`, `GEMINI_API_KEY`, `APP_BASE_URL` |
+| E-posta | yerelde `EMAIL_USER` + `EMAIL_APP_PASSWORD`, bulutta `BREVO_API_KEY` + `EMAIL_FROM` |
+| İsteğe bağlı | `TAVILY_API_KEY` (gerçek tarif linki), `GROQ_API_KEY` (yedek AI), `DAILY_*_LIMIT` (günlük tavanlar), `TRUST_PROXY`, `ALLOWED_ORIGINS`, `EXPO_APP_URL` |
 
 ---
 
@@ -287,13 +392,17 @@ Sunucu tarafının ihtiyaç duyduğu tüm değişkenler `receipt-ai/.env.example
 Tüm uç noktalar `/api` altında toplanır; `/api/auth` dışındakiler `Authorization:
 Bearer <token>` başlığı gerektirir.
 
-| Grup | Örnek uç noktalar |
+| Grup | Uç noktalar |
 |---|---|
-| Kimlik doğrulama | `POST /api/auth/register`, `/login`, `/forgot-password`, `GET`+`POST /verify-email` (onay sayfası + doğrulama), `GET`+`POST /reset-password` (şifre formu + güncelleme), `DELETE /api/auth/account` |
-| Ürünler | `GET/POST /api/products`, `GET /api/products/expiring-soon`, `POST /api/products/bulk` |
+| Sağlık | `GET /api/health` (herkese açık) |
+| Kimlik doğrulama | `POST /api/auth/register`, `/login`, `/forgot-password`, `/resend-verification`, `GET`+`POST /verify-email` (onay sayfası + doğrulama), `GET`+`POST /reset-password` (şifre formu + güncelleme), `GET /me`, `DELETE /account` |
+| Ürünler | `GET/POST /api/products`, `POST /bulk`, `GET/PATCH/DELETE /:id`, `GET /expiring-soon`, `/usable-for-recipes`, `/summary-by-name`, `PATCH /:id/manual-expire-date` |
 | Fiş yükleme | `POST /api/upload`, `GET /api/upload/history` |
-| Tarifler | `GET /api/recipes/suggest` |
+| Tarifler | `GET /api/recipes/suggest`, `POST /cooked/preview`, `POST /cooked`, `GET/POST /saved`, `DELETE /saved/:id` |
 | Panel | `GET /api/dashboard/summary` |
+| Tüketim geçmişi | `GET /api/consumption-log` |
 | İsraf Skoru | `GET /api/waste-score?range=week\|month\|year\|all` |
 | Tüketim tahmini | `GET /api/predictions/running-low` |
 | Alışveriş listesi | `GET/POST /api/shopping-list`, `PATCH/DELETE /api/shopping-list/:id` |
+| Duyuru | `GET /api/announcement` |
+| Yönetici (yalnızca admin) | `GET /api/admin/overview`, `/ai-usage`, `/errors`, `/actions`, `GET/PUT /settings`, `POST /demo/refresh`, `/demo/undo`, `GET /users`, `POST /users/:id/suspend`, `/users/:id/resend-verification`, `DELETE /users/:id` |
