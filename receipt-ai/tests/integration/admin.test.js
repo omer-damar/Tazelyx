@@ -23,6 +23,8 @@ const ConsumptionLog = require("../../models/ConsumptionLog");
 const AiUsageLog = require("../../models/AiUsageLog");
 const ServerErrorLog = require("../../models/ServerErrorLog");
 const { sanitizePath } = require("../../middleware/errorTracker");
+const AdminActionLog = require("../../models/AdminActionLog");
+const { maskEmail } = require("../../services/adminActions");
 const { resetAppSettingsCache } = require("../../services/appSettings");
 const { sendVerificationEmail } = require("../../services/email");
 
@@ -471,5 +473,104 @@ describe("demo hesabı yenileme", () => {
     expect(await Product.countDocuments({ userId: demo.userId })).toBe(1);
     expect(await Product.exists({ _id: expiredProduct._id })).toBeTruthy();
     expect(await ConsumptionLog.countDocuments({ userId: demo.userId })).toBe(0);
+  });
+});
+
+describe("yönetici işlem geçmişi", () => {
+  const auth = (token) => ({ Authorization: `Bearer ${token}` });
+
+  async function listActions(token) {
+    const res = await request(app).get("/api/admin/actions").set(auth(token)).expect(200);
+    return res.body.actions;
+  }
+
+  it("normal kullanıcı işlem geçmişini göremez", async () => {
+    const { token } = await login("a@example.com");
+    await request(app).get("/api/admin/actions").set(auth(token)).expect(403);
+  });
+
+  it("AI anahtarı ve duyuru değişikliklerini kimin yaptığıyla kaydeder", async () => {
+    const { token } = await loginAsAdmin();
+    await request(app).put("/api/admin/settings").set(auth(token)).send({ aiEnabled: false }).expect(200);
+    // Aynı değeri tekrar göndermek yeni kayıt açmaz.
+    await request(app).put("/api/admin/settings").set(auth(token)).send({ aiEnabled: false }).expect(200);
+    await request(app).put("/api/admin/settings").set(auth(token)).send({ aiEnabled: true }).expect(200);
+    await request(app)
+      .put("/api/admin/settings")
+      .set(auth(token))
+      .send({ announcement: { text: "Bakım var.", tone: "warning", active: true } })
+      .expect(200);
+    await request(app)
+      .put("/api/admin/settings")
+      .set(auth(token))
+      .send({ announcement: { text: "Bakım var.", tone: "warning", active: false } })
+      .expect(200);
+
+    const actions = await listActions(token);
+    expect(actions.map((a) => a.action)).toEqual([
+      "announcement_unpublish",
+      "announcement_publish",
+      "ai_on",
+      "ai_off",
+    ]);
+    expect(actions.every((a) => a.adminEmail === "admin@example.com")).toBe(true);
+    expect(actions[1].details).toEqual({ text: "Bakım var.", tone: "warning" });
+  });
+
+  it("hesap işlemlerinde hedefin e-postasını maskeli kaydeder", async () => {
+    const { token } = await loginAsAdmin();
+    const { userId } = await login("kullanici@example.com");
+    await login("dogrulanmamis@example.com", { verified: false });
+    const pending = await User.findOne({ email: "dogrulanmamis@example.com" }).lean();
+
+    await request(app).post(`/api/admin/users/${userId}/suspend`).set(auth(token)).send({ suspended: true }).expect(200);
+    await request(app).post(`/api/admin/users/${userId}/suspend`).set(auth(token)).send({ suspended: false }).expect(200);
+    await request(app).post(`/api/admin/users/${pending._id}/resend-verification`).set(auth(token)).expect(200);
+    await request(app)
+      .delete(`/api/admin/users/${userId}`)
+      .set(auth(token))
+      .send({ confirmEmail: "kullanici@example.com" })
+      .expect(200);
+
+    const actions = await listActions(token);
+    expect(actions.map((a) => [a.action, a.targetEmail])).toEqual([
+      ["user_delete", "ku***@example.com"],
+      ["user_resend_verification", "do***@example.com"],
+      ["user_unsuspend", "ku***@example.com"],
+      ["user_suspend", "ku***@example.com"],
+    ]);
+    // Silinen hesabın tam adresi geçmişte kalmaz.
+    expect(JSON.stringify(actions)).not.toContain("kullanici@example.com");
+  });
+
+  it("reddedilen işlemler kaydedilmez", async () => {
+    const { token, userId } = await loginAsAdmin();
+    await request(app).post(`/api/admin/users/${userId}/suspend`).set(auth(token)).send({ suspended: true }).expect(400);
+    await request(app)
+      .put("/api/admin/settings")
+      .set(auth(token))
+      .send({ announcement: { text: "", tone: "info", active: true } })
+      .expect(400);
+    expect(await AdminActionLog.countDocuments()).toBe(0);
+  });
+
+  it("demo yenileme ve geri almayı özetiyle kaydeder", async () => {
+    const { token } = await loginAsAdmin();
+    await login("demo@example.com");
+    process.env.DEMO_ACCOUNT_EMAIL = "demo@example.com";
+
+    await request(app).post("/api/admin/demo/refresh").set(auth(token)).expect(200);
+    await request(app).post("/api/admin/demo/undo").set(auth(token)).expect(200);
+
+    const actions = await listActions(token);
+    expect(actions.map((a) => a.action)).toEqual(["demo_undo", "demo_refresh"]);
+    expect(actions[1].details).toMatchObject({ deletedProducts: 0 });
+    expect(actions[1].details.insertedProducts).toBeGreaterThan(0);
+  });
+
+  it("e-postaları maskeler", () => {
+    expect(maskEmail("test@ornek.com")).toBe("te***@ornek.com");
+    expect(maskEmail("ab@ornek.com")).toBe("a***@ornek.com");
+    expect(maskEmail("bozuk")).toBe("");
   });
 });

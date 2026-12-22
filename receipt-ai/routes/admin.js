@@ -9,6 +9,7 @@ const { refreshDemoAccount, undoLastDemoRefresh, getDemoStatus } = require("../s
 const { deleteUserWithData } = require("../services/accountDeletion");
 const { generateUrlToken } = require("../services/auth");
 const { sendVerificationEmail } = require("../services/email");
+const { recordAdminAction, listRecentAdminActions } = require("../services/adminActions");
 const config = require("../config");
 
 // Yönetim paneli uç noktaları. app.js'te requireAuth + requireAdmin arkasında
@@ -48,6 +49,17 @@ router.get("/errors", async (req, res) => {
   }
 });
 
+router.get("/actions", async (req, res) => {
+  try {
+    res.json({ actions: await listRecentAdminActions() });
+  } catch (error) {
+    res.status(500).json({
+      message: "İşlem geçmişi alınamadı.",
+      error: safeErrorDetail(error),
+    });
+  }
+});
+
 // Hata gövdesi: bilinen durumlar (400/404/409) kendi mesajıyla, gerisi 500.
 function sendError(res, error, fallbackMessage) {
   if (error.status && error.status < 500) {
@@ -70,7 +82,23 @@ router.get("/settings", async (req, res) => {
 router.put("/settings", async (req, res) => {
   try {
     const { aiEnabled, announcement } = req.body || {};
-    res.json(await updateAppSettings({ aiEnabled, announcement }));
+    const before = await getAppSettings();
+    const after = await updateAppSettings({ aiEnabled, announcement });
+    // Yalnızca gerçekten değişeni kaydet: aynı ayarı tekrar göndermek
+    // geçmişi kalabalıklaştırmasın.
+    if (aiEnabled !== undefined && after.aiEnabled !== before.aiEnabled) {
+      await recordAdminAction(req, after.aiEnabled ? "ai_on" : "ai_off");
+    }
+    if (announcement !== undefined) {
+      if (after.announcement.active) {
+        await recordAdminAction(req, "announcement_publish", {
+          details: { text: after.announcement.text, tone: after.announcement.tone },
+        });
+      } else if (before.announcement?.active) {
+        await recordAdminAction(req, "announcement_unpublish");
+      }
+    }
+    res.json(after);
   } catch (error) {
     sendError(res, error, "Ayarlar kaydedilemedi.");
   }
@@ -80,7 +108,9 @@ router.put("/settings", async (req, res) => {
 
 router.post("/demo/refresh", async (req, res) => {
   try {
-    res.json({ lastRefresh: await refreshDemoAccount() });
+    const lastRefresh = await refreshDemoAccount();
+    await recordAdminAction(req, "demo_refresh", { details: lastRefresh.summary });
+    res.json({ lastRefresh });
   } catch (error) {
     sendError(res, error, "Demo hesabı yenilenemedi.");
   }
@@ -88,7 +118,9 @@ router.post("/demo/refresh", async (req, res) => {
 
 router.post("/demo/undo", async (req, res) => {
   try {
-    res.json({ lastRefresh: await undoLastDemoRefresh() });
+    const lastRefresh = await undoLastDemoRefresh();
+    await recordAdminAction(req, "demo_undo");
+    res.json({ lastRefresh });
   } catch (error) {
     sendError(res, error, "Demo yenilemesi geri alınamadı.");
   }
@@ -169,6 +201,7 @@ router.post("/users/:id/suspend", async (req, res) => {
     const user = await loadTarget(req, { protectAdmins: true });
     user.suspended = suspended;
     await user.save();
+    await recordAdminAction(req, suspended ? "user_suspend" : "user_unsuspend", { targetEmail: user.email });
     res.json({
       message: suspended ? "Hesap askıya alındı." : "Hesabın askısı kaldırıldı.",
       suspended,
@@ -189,6 +222,7 @@ router.post("/users/:id/resend-verification", async (req, res) => {
     user.emailVerificationExpires = new Date(Date.now() + config.EMAIL_TOKEN_EXPIRES_MS);
     await user.save();
     await sendVerificationEmail(user.email, rawToken);
+    await recordAdminAction(req, "user_resend_verification", { targetEmail: user.email });
     res.json({ message: "Doğrulama e-postası yeniden gönderildi." });
   } catch (error) {
     sendError(res, error, "Doğrulama e-postası gönderilemedi.");
@@ -205,6 +239,7 @@ router.delete("/users/:id", async (req, res) => {
       return res.status(400).json({ message: "Onay için hesabın e-postası eşleşmiyor." });
     }
     await deleteUserWithData(user._id);
+    await recordAdminAction(req, "user_delete", { targetEmail: user.email });
     res.json({ message: "Hesap ve tüm verileri kalıcı olarak silindi." });
   } catch (error) {
     sendError(res, error, "Hesap silinemedi.");

@@ -1,5 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
-import { useCallback, useEffect, useState } from "react";
+import { useFocusEffect } from "expo-router";
+import { useCallback, useState } from "react";
 import { ActivityIndicator, RefreshControl, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
@@ -8,10 +9,13 @@ import { EXPIRING_SOON_DAYS } from "@/components/ExpireBadge";
 import { useAuth } from "@/context/AuthContext";
 import {
   ApiError,
+  getAdminActions,
   getAdminAiUsage,
   getAdminErrors,
   getAdminOverview,
   getAdminSettings,
+  type AdminAction,
+  type AdminActionType,
   type AdminAiUsage,
   type AdminSettings,
   type AdminOverview,
@@ -200,6 +204,65 @@ function ErrorList({ errors }: { errors: AdminServerError[] }) {
   );
 }
 
+const ACTION_LABELS: Record<AdminActionType, { label: string; icon: keyof typeof Ionicons.glyphMap; color: string }> = {
+  ai_off: { label: "AI özellikleri kapatıldı", icon: "flash-off-outline", color: "#D97706" },
+  ai_on: { label: "AI özellikleri açıldı", icon: "flash-outline", color: "#047857" },
+  announcement_publish: { label: "Duyuru yayınlandı", icon: "megaphone-outline", color: "#047857" },
+  announcement_unpublish: { label: "Duyuru kaldırıldı", icon: "megaphone-outline", color: "#6E7A8D" },
+  user_suspend: { label: "Hesap askıya alındı", icon: "lock-closed-outline", color: "#D97706" },
+  user_unsuspend: { label: "Hesabın askısı kaldırıldı", icon: "lock-open-outline", color: "#047857" },
+  user_resend_verification: { label: "Doğrulama e-postası gönderildi", icon: "mail-outline", color: "#2563EB" },
+  user_delete: { label: "Hesap silindi", icon: "trash-outline", color: "#DC2626" },
+  demo_refresh: { label: "Demo hesabı yenilendi", icon: "sparkles-outline", color: "#7C3AED" },
+  demo_undo: { label: "Demo yenilemesi geri alındı", icon: "arrow-undo-outline", color: "#6E7A8D" },
+};
+
+function describeAction(item: AdminAction): string | null {
+  if (item.targetEmail) return item.targetEmail;
+  if (item.action === "announcement_publish" && item.details?.text) {
+    return `${item.details.tone === "warning" ? "Uyarı" : "Bilgi"}: "${item.details.text}"`;
+  }
+  if (item.action === "demo_refresh" && item.details) {
+    const { insertedProducts = 0, insertedLogs = 0, deletedProducts = 0 } = item.details;
+    return `${insertedProducts} ürün, ${insertedLogs} tüketim kaydı eklendi · ${deletedProducts} ürün silindi`;
+  }
+  return null;
+}
+
+function ActionList({ actions }: { actions: AdminAction[] }) {
+  return (
+    <Card title="Son yönetici işlemleri">
+      {actions.length === 0 ? (
+        <Text className="text-ink-muted dark:text-slate-400 text-sm">Henüz bir işlem yapılmadı.</Text>
+      ) : (
+        actions.map((item) => {
+          const meta = ACTION_LABELS[item.action] ?? { label: item.action, icon: "ellipse-outline", color: "#6E7A8D" };
+          const detail = describeAction(item);
+          return (
+            <View key={item.id} className="flex-row py-2 border-b border-slate-100 dark:border-white/5">
+              <Ionicons name={meta.icon} size={16} color={meta.color} style={{ marginTop: 1 }} />
+              <View className="flex-1 ml-2">
+                <Text className="text-ink dark:text-slate-100 text-sm font-semibold">{meta.label}</Text>
+                {detail ? (
+                  <Text className="text-ink-muted dark:text-slate-300 text-xs mt-0.5" numberOfLines={2}>
+                    {detail}
+                  </Text>
+                ) : null}
+                <Text className="text-slate-400 dark:text-slate-500 text-[11px] mt-0.5">
+                  {item.adminEmail} · {formatDateTime(item.createdAt)}
+                </Text>
+              </View>
+            </View>
+          );
+        })
+      )}
+      <Text className="text-slate-400 dark:text-slate-500 text-[11px] mt-1">
+        Kayıtlar değiştirilemez; bir yıl sonra kendiliğinden silinir.
+      </Text>
+    </Card>
+  );
+}
+
 function SectionTitle({ children }: { children: string }) {
   return (
     <Text className="text-ink-muted dark:text-slate-400 text-xs font-semibold uppercase mb-2 mt-4">
@@ -254,31 +317,50 @@ export default function AdminScreen() {
   const [aiUsage, setAiUsage] = useState<AdminAiUsage | null>(null);
   const [serverErrors, setServerErrors] = useState<AdminServerError[] | null>(null);
   const [settings, setSettings] = useState<AdminSettings | null>(null);
+  const [actions, setActions] = useState<AdminAction[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
 
   const load = useCallback(async () => {
     if (!token) return;
     try {
-      const [nextOverview, nextAi, nextErrors, nextSettings] = await Promise.all([
+      const [nextOverview, nextAi, nextErrors, nextSettings, nextActions] = await Promise.all([
         getAdminOverview(token),
         getAdminAiUsage(token),
         getAdminErrors(token),
         getAdminSettings(token),
+        getAdminActions(token),
       ]);
       setOverview(nextOverview);
       setSettings(nextSettings);
       setAiUsage(nextAi);
       setServerErrors(nextErrors.errors);
+      setActions(nextActions.actions);
       setError(null);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Yönetim verisi alınamadı.");
     }
   }, [token]);
 
-  useEffect(() => {
-    load();
-  }, [load]);
+  // Odaklanınca yenile: "Hesapları yönet" ekranında yapılan işlemler
+  // geri dönüldüğünde işlem geçmişinde görünsün.
+  useFocusEffect(
+    useCallback(() => {
+      load();
+    }, [load])
+  );
+
+  // Kontrol kartlarındaki bir değişiklikten sonra yalnızca işlem geçmişini tazele.
+  const handleSettingsChange = useCallback(
+    (next: AdminSettings) => {
+      setSettings(next);
+      if (!token) return;
+      getAdminActions(token)
+        .then((result) => setActions(result.actions))
+        .catch(() => {});
+    },
+    [token]
+  );
 
   async function refresh() {
     setIsRefreshing(true);
@@ -321,7 +403,7 @@ export default function AdminScreen() {
         {token && settings ? (
           <>
             <SectionTitle>Kontrol</SectionTitle>
-            <AdminControls token={token} settings={settings} onChange={setSettings} />
+            <AdminControls token={token} settings={settings} onChange={handleSettingsChange} />
           </>
         ) : null}
 
@@ -394,6 +476,13 @@ export default function AdminScreen() {
               <>
                 <SectionTitle>Hatalar</SectionTitle>
                 <ErrorList errors={serverErrors} />
+              </>
+            ) : null}
+
+            {actions ? (
+              <>
+                <SectionTitle>İşlem geçmişi</SectionTitle>
+                <ActionList actions={actions} />
               </>
             ) : null}
 

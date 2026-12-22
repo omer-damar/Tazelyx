@@ -574,6 +574,38 @@ export function getAdminErrors(token: string) {
   return apiRequest<{ errors: AdminServerError[] }>("/admin/errors", { token });
 }
 
+export type AdminActionType =
+  | "ai_off"
+  | "ai_on"
+  | "announcement_publish"
+  | "announcement_unpublish"
+  | "user_suspend"
+  | "user_unsuspend"
+  | "user_resend_verification"
+  | "user_delete"
+  | "demo_refresh"
+  | "demo_undo";
+
+export type AdminAction = {
+  id: string;
+  action: AdminActionType;
+  adminEmail: string;
+  // Maskelenmiş (ör. "te***@ornek.com")
+  targetEmail?: string;
+  details?: {
+    text?: string;
+    tone?: AnnouncementTone;
+    deletedProducts?: number;
+    insertedProducts?: number;
+    insertedLogs?: number;
+  };
+  createdAt: string;
+};
+
+export function getAdminActions(token: string) {
+  return apiRequest<{ actions: AdminAction[] }>("/admin/actions", { token });
+}
+
 export type AnnouncementTone = "info" | "warning";
 
 export type Announcement = { text: string; tone: AnnouncementTone; updatedAt: string | null };
