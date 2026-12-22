@@ -24,7 +24,7 @@ const mongoose = require("mongoose");
 const { safeErrorDetail } = require("../utils/errorResponse");
 const { userRateLimit } = require("../middleware/userRateLimit");
 const { dailyLimit } = require("../middleware/dailyLimit");
-const { createDailyQuota, registerDailyQuota } = require("../services/dailyQuota");
+const { registerDailyQuota } = require("../services/dailyQuota");
 const { requireAiEnabled } = require("../middleware/aiEnabled");
 const { AiDisabledError } = require("../services/aiModelFallback");
 const config = require("../config");
@@ -37,7 +37,7 @@ const recipeSuggestLimiter = userRateLimit({
 });
 
 const recipeDailyLimit = dailyLimit(
-  registerDailyQuota("recipeSuggest", createDailyQuota(config.GLOBAL_DAILY_LIMITS.recipeSuggest)),
+  registerDailyQuota("recipeSuggest", config.GLOBAL_DAILY_LIMITS.recipeSuggest),
   "Bugünlük tarif önerisi sınırına ulaşıldı. Lütfen yarın tekrar dene."
 );
 

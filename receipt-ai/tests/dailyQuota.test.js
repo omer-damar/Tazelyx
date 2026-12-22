@@ -5,25 +5,33 @@ const request = require("supertest");
 const { createDailyQuota, dayKey } = require("../services/dailyQuota");
 const { dailyLimit } = require("../middleware/dailyLimit");
 
-describe("createDailyQuota", () => {
-  it("tavana kadar izin verir, sonra reddeder", () => {
+describe("createDailyQuota (bellekteki sayaç)", () => {
+  // İsim verilmeyen tavan veritabanına hiç gitmez; veritabanlı davranış
+  // tests/integration/dailyQuota.test.js'te.
+  it("tavana kadar izin verir, sonra reddeder", async () => {
     const quota = createDailyQuota(2);
-    expect(quota.tryConsume()).toBe(true);
-    expect(quota.tryConsume()).toBe(true);
-    expect(quota.tryConsume()).toBe(false);
-    expect(quota.remaining()).toBe(0);
+    expect(await quota.tryConsume()).toBe(true);
+    expect(await quota.tryConsume()).toBe(true);
+    expect(await quota.tryConsume()).toBe(false);
+    expect(await quota.remaining()).toBe(0);
   });
 
-  it("Türkiye saatiyle gün değişince sıfırlanır", () => {
+  it("Türkiye saatiyle gün değişince sıfırlanır", async () => {
     // 20:59 UTC = 23:59 TSİ; 21:00 UTC = ertesi gün 00:00 TSİ
     let now = new Date("2026-12-22T20:59:00Z");
-    const quota = createDailyQuota(1, () => now);
-    expect(quota.tryConsume()).toBe(true);
-    expect(quota.tryConsume()).toBe(false);
+    const quota = createDailyQuota(1, { now: () => now });
+    expect(await quota.tryConsume()).toBe(true);
+    expect(await quota.tryConsume()).toBe(false);
 
     now = new Date("2026-12-22T21:00:00Z");
-    expect(quota.remaining()).toBe(1);
-    expect(quota.tryConsume()).toBe(true);
+    expect(await quota.remaining()).toBe(1);
+    expect(await quota.tryConsume()).toBe(true);
+  });
+
+  it("veritabanı bağlı değilken isimli tavan da bellekte sayar", async () => {
+    const quota = createDailyQuota(1, { name: "baglantisiz" });
+    expect(await quota.tryConsume()).toBe(true);
+    expect(await quota.tryConsume()).toBe(false);
   });
 
   it("gün anahtarı Türkiye saatine göre", () => {

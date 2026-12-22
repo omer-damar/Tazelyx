@@ -4,9 +4,17 @@
 // kullanır. Bu tavan, ücretli/kotalı dış servislere (Google Vision, Gemini)
 // giden toplam çağrıyı hesap sayısından bağımsız olarak sınırlar.
 //
-// Sayaç bellekte tutulur: sunucu yeniden başlarsa (ör. ücretsiz Render'ın
-// uykudan uyanması) sıfırlanır. Tam bir muhasebe değil; amaç kötüye kullanımın
-// hızını kesmek ve en kötü durumdaki maliyeti küçük tutmak.
+// Sayaç veritabanında tutulur (models/DailyUsage.js): ücretsiz Render
+// sunucusu 15 dakika boşta kalınca uyuyor ve uyanınca bellek sıfırlanıyor;
+// sayaç bellekte olsaydı tavan her uyanışta baştan başlardı. Artırma tek bir
+// atomik işlemle yapılır, aynı anda gelen istekler tavanı aşamaz.
+//
+// Veritabanına o an ulaşılamıyorsa bellekteki sayaca düşülür: koruma
+// tamamen kalkmasın, ama sunucu da yalnızca sayaç yüzünden hata vermesin.
+const mongoose = require("mongoose");
+const DailyUsage = require("../models/DailyUsage");
+
+const DUPLICATE_KEY = 11000;
 
 // Gün sınırı Türkiye saatine göre: kullanıcıya "yarın tekrar dene" dendiğinde
 // gece yarısı sıfırlanması beklenir.
@@ -14,12 +22,16 @@ function dayKey(date) {
   return date.toLocaleDateString("en-CA", { timeZone: "Europe/Istanbul" });
 }
 
-function createDailyQuota(max, now = () => new Date()) {
+function databaseReady() {
+  return mongoose.connection.readyState === 1;
+}
+
+// Bellekteki sayaç: veritabanı yokken (birim testleri, bağlantı kopması).
+function createMemoryCounter(max) {
   let currentDay = null;
   let used = 0;
 
-  function roll() {
-    const today = dayKey(now());
+  function roll(today) {
     if (today !== currentDay) {
       currentDay = today;
       used = 0;
@@ -27,35 +39,99 @@ function createDailyQuota(max, now = () => new Date()) {
   }
 
   return {
-    // Hak varsa bir tane harcar ve true döner; tavan dolmuşsa false.
-    tryConsume() {
-      roll();
+    tryConsume(today) {
+      roll(today);
       if (used >= max) return false;
       used += 1;
       return true;
     },
-    remaining() {
-      roll();
-      return Math.max(0, max - used);
+    used(today) {
+      roll(today);
+      return used;
     },
+  };
+}
+
+// Günün belgesi yoksa açar, varsa tavanın altındaysa bir artırır. Tavan
+// doluysa filtre eşleşmez ve upsert aynı (name, day) ile yeni belge açmaya
+// çalışır; benzersiz indeks bunu reddeder (E11000) = hak kalmadı. Aynı anda
+// gelen ilk iki istekte de biri E11000 alır; o yüzden bir kez yeniden denenir.
+async function consumeInDatabase(name, day, max) {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      const doc = await DailyUsage.findOneAndUpdate(
+        { name, day, used: { $lt: max } },
+        { $inc: { used: 1 } },
+        { upsert: true, returnDocument: "after", setDefaultsOnInsert: false }
+      ).lean();
+      return Boolean(doc);
+    } catch (error) {
+      if (error.code !== DUPLICATE_KEY) throw error;
+    }
+  }
+  return false;
+}
+
+async function usedInDatabase(name, day) {
+  const doc = await DailyUsage.findOne({ name, day }).select("used").lean();
+  return doc ? doc.used : 0;
+}
+
+// name verilmezse yalnızca bellekte sayar (birim testleri için).
+function createDailyQuota(max, { name = null, now = () => new Date() } = {}) {
+  const memory = createMemoryCounter(max);
+  const useDatabase = () => Boolean(name) && databaseReady();
+
+  async function used() {
+    const today = dayKey(now());
+    if (useDatabase()) {
+      try {
+        return await usedInDatabase(name, today);
+      } catch (error) {
+        console.warn(`Günlük tavan (${name}) okunamadı, bellekteki sayaç gösteriliyor:`, error.message);
+      }
+    }
+    return memory.used(today);
+  }
+
+  return {
+    name,
     max,
+    // Hak varsa bir tane harcar ve true döner; tavan dolmuşsa false.
+    async tryConsume() {
+      const today = dayKey(now());
+      if (useDatabase()) {
+        try {
+          return await consumeInDatabase(name, today, max);
+        } catch (error) {
+          console.warn(`Günlük tavan (${name}) veritabanına yazılamadı, bellekteki sayaç kullanılıyor:`, error.message);
+        }
+      }
+      return memory.tryConsume(today);
+    },
+    async remaining() {
+      return Math.max(0, max - (await used()));
+    },
   };
 }
 
 // Yönetim panelinde "bugün ne kadarı kullanıldı" göstermek için adlandırılmış
-// tavanlar. Sayaçlar bellekte olduğundan sunucu yeniden başlayınca sıfırlanır.
+// tavanlar.
 const registry = new Map();
 
-function registerDailyQuota(name, quota) {
+function registerDailyQuota(name, max) {
+  const quota = createDailyQuota(max, { name });
   registry.set(name, quota);
   return quota;
 }
 
-function getDailyQuotaStatus() {
-  return [...registry.entries()].map(([name, quota]) => {
-    const remaining = quota.remaining();
-    return { name, max: quota.max, used: quota.max - remaining, remaining };
-  });
+async function getDailyQuotaStatus() {
+  return Promise.all(
+    [...registry.entries()].map(async ([name, quota]) => {
+      const remaining = await quota.remaining();
+      return { name, max: quota.max, used: quota.max - remaining, remaining };
+    })
+  );
 }
 
 module.exports = { createDailyQuota, dayKey, registerDailyQuota, getDailyQuotaStatus };

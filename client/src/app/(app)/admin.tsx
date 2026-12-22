@@ -160,7 +160,7 @@ function AiSection({ ai }: { ai: AdminAiUsage }) {
           ))
         )}
         <Text className="text-slate-400 dark:text-slate-500 text-[11px] mt-1">
-          Sayaçlar sunucu yeniden başlayınca sıfırlanır.
+          Sayaçlar her gece Türkiye saatiyle 00:00'da sıfırlanır.
         </Text>
       </Card>
 

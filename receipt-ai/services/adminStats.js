@@ -168,7 +168,7 @@ async function computeAiUsage(now = Date.now()) {
     byModel,
     daily: [...daily.entries()].map(([date, counts]) => ({ date, ...counts })),
     cooldowns: getQuotaCooldowns(now),
-    dailyQuotas: getDailyQuotaStatus(),
+    dailyQuotas: await getDailyQuotaStatus(),
   };
 }
 

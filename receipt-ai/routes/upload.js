@@ -12,7 +12,7 @@ const { normalizeUnit } = require("../services/productValidation");
 const { safeErrorDetail } = require("../utils/errorResponse");
 const { userRateLimit } = require("../middleware/userRateLimit");
 const { dailyLimit } = require("../middleware/dailyLimit");
-const { createDailyQuota, registerDailyQuota } = require("../services/dailyQuota");
+const { registerDailyQuota } = require("../services/dailyQuota");
 const config = require("../config");
 
 const router = express.Router();
@@ -30,7 +30,7 @@ const receiptUploadLimiter = userRateLimit({
 
 // Her fiş Google Vision + AI çağrısı demek; tüm kullanıcılar için günlük tavan.
 const receiptDailyLimit = dailyLimit(
-  registerDailyQuota("receiptUpload", createDailyQuota(config.GLOBAL_DAILY_LIMITS.receiptUpload)),
+  registerDailyQuota("receiptUpload", config.GLOBAL_DAILY_LIMITS.receiptUpload),
   "Bugünlük fiş okuma sınırına ulaşıldı. Lütfen yarın tekrar dene."
 );
 
