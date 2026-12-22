@@ -296,12 +296,46 @@ function ingredientIsAvailable(ingredientText, normalizedProductNames) {
 // eşleşiyor mu — hem tam satırla hem miktarı ayıklanmış asıl adla, iki yönlü.
 // "Bu tarifi yaptım"da hangi ürünün kilerden düşüleceğini bulmak için de
 // kullanılıyor (bkz. services/recipeCooking.js).
+// Bir ürünün PARÇASI olan malzemeler: "yumurta sarısı", "limon suyu",
+// "tavuk göğsü"... Kilerde "L Boy 15'li Yumurta" varken "yumurta sarısı"
+// eksik sayılıyordu (gerçek örnek, 22.12.2026, terbiyeli çorba). Sondaki
+// parça kelimesi atılınca kalan ad ("yumurta") ürünle karşılaştırılır.
+const INGREDIENT_PART_WORDS = [
+  "sarisi", "aki", "beyazi", "suyu", "kabugu", "rendesi", "dilimi", "dilimleri",
+  "disi", "disleri", "yapragi", "yapraklari", "gogsu", "butu", "baget", "kanadi",
+  "kanatlari", "incik", "fileto", "eti",
+];
+
+// Aynı ürün için kullanılan farklı adlar: malzemede ve kiler ürününde aynı
+// gruptan birer kelime geçiyorsa eşleşir ("kuşbaşı tavuk" ↔ "Bütün Piliç").
+const INGREDIENT_SYNONYM_GROUPS = [["tavuk", "pilic"]];
+
+function sharesSynonymGroup(text, normalizedProductName) {
+  return INGREDIENT_SYNONYM_GROUPS.some(
+    (group) =>
+      group.some((word) => nameAppearsAsWholeWordWithSuffixTolerance(text, word)) &&
+      group.some((word) => nameAppearsAsWholeWordWithSuffixTolerance(normalizedProductName, word))
+  );
+}
+
+function ingredientNameVariants(core) {
+  const variants = [core];
+  const words = core.split(" ");
+  if (words.length > 1 && INGREDIENT_PART_WORDS.includes(words[words.length - 1])) {
+    const base = words.slice(0, -1).join(" ");
+    if (base.length >= 2) variants.push(base);
+  }
+  return variants;
+}
+
 function ingredientMatchesProduct(ingredientText, normalizedProductName) {
   const normalizedIngredient = normalizeProductName(ingredientText);
   const core = coreIngredientName(ingredientText);
   const candidates = core.length >= 2 && core !== normalizedIngredient
-    ? [normalizedIngredient, core]
-    : [normalizedIngredient];
+    ? [normalizedIngredient, ...ingredientNameVariants(core)]
+    : ingredientNameVariants(normalizedIngredient);
+
+  if (core.length >= 2 && sharesSynonymGroup(core, normalizedProductName)) return true;
 
   return candidates.some(
     (candidate) =>

@@ -233,3 +233,38 @@ describe("missingIngredientLabel", () => {
     expect(result.recipes[0].missingIngredients).toEqual(["Pul biber"]);
   });
 });
+
+describe("bir ürünün parçası olan malzemeler ve eş anlamlı adlar", () => {
+  it.each([
+    ["1 adet yumurta sarısı (l boy)", "L Boy 15'Li Yumurta"],
+    ["2 yumurta akı", "L Boy 15'Li Yumurta"],
+    ["Yarım limonun suyu", "Limon"],
+    ["1 çay kaşığı portakal kabuğu rendesi", "Portakal"],
+    ["2 diş sarımsak", "Sarımsak"],
+    ["300 g tavuk göğsü", "Poşetli Bütün Piliç"],
+    ["300 g kuşbaşı tavuk", "Poşetli Bütün Piliç"],
+    ["4 adet piliç baget", "Tavuk Baget"],
+  ])("'%s' kilerdeki '%s' ile karşılanır", (line, product) => {
+    expect(filter([recipe("Tarif", [line])], [product])).toHaveLength(1);
+  });
+
+  it("REGRESSION: terbiyeli çorbada yumurta sarısı eksik gösterilmez", () => {
+    const r = recipe("Terbiyeli Tavuk Çorbası", [
+      "0.5 kg poşetli bütün piliç (haşlanmış ve didiklenmiş)",
+      "1 adet yumurta sarısı (l boy)",
+      "1 yemek kaşığı un",
+    ]);
+    r.missingIngredients = ["yumurta sarısı", "un"];
+    const [result] = filterRecipesToAvailableIngredients(
+      { recipes: [r] },
+      ["Poşetli Bütün Piliç", "L Boy 15'Li Yumurta"],
+      { allowMissing: true, maxMissing: 3 }
+    ).recipes;
+    expect(result.missingIngredients).toEqual(["un"]);
+  });
+
+  it("parça kelimesi atılınca kalan ad kilerde yoksa yine eksik sayılır", () => {
+    expect(filter([recipe("Tarif", ["200 ml maden suyu"])], ["Limon"])).toHaveLength(0);
+    expect(filter([recipe("Tarif", ["2 yumurta sarısı"])], ["Limon"])).toHaveLength(0);
+  });
+});
