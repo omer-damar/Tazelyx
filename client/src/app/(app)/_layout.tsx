@@ -30,6 +30,7 @@ export default function AppLayout() {
       <Stack.Screen name="score" options={{ headerShown: true, title: "İsraf Skoru" }} />
       <Stack.Screen name="running-low" options={{ headerShown: true, title: "Tükenmek Üzere" }} />
       <Stack.Screen name="shopping-list" options={{ headerShown: true, title: "Alışveriş Listesi" }} />
+      <Stack.Screen name="admin" options={{ headerShown: true, title: "Yönetim Paneli" }} />
     </Stack>
   );
 }

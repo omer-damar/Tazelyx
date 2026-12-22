@@ -45,6 +45,14 @@ const userSchema = new mongoose.Schema(
       type: Number,
       default: 0,
     },
+    // Yönetim paneline erişim. API üzerinden DEĞİŞTİRİLEMEZ; yalnızca sunucuda
+    // komut satırından verilir (bkz. tools/setRole.js), böylece kimse
+    // uygulama içinden kendini yönetici yapamaz.
+    role: {
+      type: String,
+      enum: ["user", "admin"],
+      default: "user",
+    },
   },
   {
     timestamps: true,

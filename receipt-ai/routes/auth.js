@@ -21,6 +21,13 @@ const config = require("../config");
 
 const router = express.Router();
 
+// İstemciye dönen kullanıcı bilgisi. role, uygulamada "Yönetim paneli"
+// girişini göstermek için; yetki kontrolü her istekte sunucuda yapılır
+// (bkz. middleware/admin.js), istemcideki değer yalnızca arayüz içindir.
+function toPublicUser(user) {
+  return { id: user._id, email: user.email, name: user.name, role: user.role || "user" };
+}
+
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 // Kimliksiz istemcilerin sınırsız deneme yapabildiği uç noktalar için ortak
@@ -95,7 +102,7 @@ router.post("/register", authRateLimiter, async (req, res) => {
     // yaramayacaktı, kafa karıştırmamak için hiç vermiyoruz.
     res.status(201).json({
       message: "Hesap oluşturuldu. Devam etmek için e-postana gelen onay bağlantısına tıkla.",
-      user: { id: user._id, email: user.email, name: user.name },
+      user: toPublicUser(user),
     });
   } catch (error) {
     res.status(500).json({
@@ -217,7 +224,7 @@ router.post("/login", authRateLimiter, async (req, res) => {
     res.json({
       message: "Giriş başarılı.",
       token,
-      user: { id: user._id, email: user.email, name: user.name },
+      user: toPublicUser(user),
     });
   } catch (error) {
     res.status(500).json({
@@ -315,6 +322,21 @@ router.post("/reset-password", async (req, res) => {
 // gelmesi şart. Kullanıcının TÜM verisi (ürünler, tüketim logları, fiş
 // tekrar-tespit kayıtları) hesapla BİRLİKTE kalıcı olarak siliniyor —
 // "yetim" (sahipsiz userId'li) kayıt bırakmıyoruz.
+// Oturum açıkken güncel kullanıcı bilgisi (ör. sonradan verilen yönetici
+// rolü, uygulama yeniden giriş yapmadan da görsün).
+router.get("/me", requireAuth, async (req, res) => {
+  try {
+    const user = await User.findById(req.userId).select("email name role").lean();
+    if (!user) return res.status(404).json({ message: "Hesap bulunamadı." });
+    res.json({ user: toPublicUser(user) });
+  } catch (error) {
+    res.status(500).json({
+      message: "Kullanıcı bilgisi alınamadı.",
+      error: safeErrorDetail(error),
+    });
+  }
+});
+
 router.delete("/account", requireAuth, async (req, res) => {
   try {
     const { userId } = req;

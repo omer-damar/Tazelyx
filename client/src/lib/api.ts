@@ -129,7 +129,14 @@ export type AuthUser = {
   id: string;
   email: string;
   name: string;
+  // Eski sürümde kaydedilmiş oturumlarda yok; yetki kontrolü her istekte
+  // sunucuda yapılır, bu alan yalnızca "Yönetim paneli" girişini gösterir.
+  role?: "user" | "admin";
 };
+
+export function getMe(token: string) {
+  return apiRequest<{ user: AuthUser }>("/auth/me", { token });
+}
 
 export function registerUser(email: string, password: string, name: string) {
   return apiRequest<{ message: string; user: AuthUser }>("/auth/register", {
@@ -500,4 +507,34 @@ export function deleteSavedRecipe(token: string, id: string) {
     method: "DELETE",
     token,
   });
+}
+
+// Yönetim paneli (yalnızca rolü "admin" olan hesaplar). Yalnızca toplam
+// sayılar döner; hiçbir kullanıcının kişisel verisi yok.
+export type AdminOverview = {
+  users: {
+    total: number;
+    verified: number;
+    unverified: number;
+    newLast7Days: number;
+    newLast30Days: number;
+    activeLast7Days: number;
+    signupsByDay: { date: string; count: number }[];
+  };
+  impact: {
+    consumed: number;
+    expired: number;
+    rescued: number;
+    quantityReduced: number;
+    consumedRatio: number | null;
+    averageWasteScore: number | null;
+    usersWithScore: number;
+    productsInPantries: number;
+    expiringSoon: number;
+  };
+  generatedAt: string;
+};
+
+export function getAdminOverview(token: string) {
+  return apiRequest<AdminOverview>("/admin/overview", { token });
 }

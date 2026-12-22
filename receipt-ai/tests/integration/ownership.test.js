@@ -21,6 +21,10 @@ jest.mock("../../services/email", () => ({
   sendPasswordResetEmail: jest.fn().mockResolvedValue(undefined),
 }));
 
+// Entegrasyon dosyaları paralel çalışırken (her biri kendi bellek içi
+// veritabanı + bcrypt) tek bir test 5 sn'lik varsayılan süreyi aşabiliyor.
+jest.setTimeout(20000);
+
 const request = require("supertest");
 const mongoose = require("mongoose");
 const { MongoMemoryServer } = require("mongodb-memory-server");

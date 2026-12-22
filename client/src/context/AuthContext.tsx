@@ -2,7 +2,7 @@ import * as SecureStore from "expo-secure-store";
 import { createContext, useContext, useEffect, useState, type PropsWithChildren } from "react";
 
 import type { AuthUser } from "@/lib/api";
-import { setUnauthorizedHandler } from "@/lib/api";
+import { getMe, setUnauthorizedHandler } from "@/lib/api";
 import { setApiBaseUrlOverride } from "@/lib/config";
 
 const TOKEN_KEY = "tazelyx_auth_token";
@@ -56,6 +56,18 @@ export function AuthProvider({ children }: PropsWithChildren) {
       setToken(storedToken);
       setUser(storedUser ? JSON.parse(storedUser) : null);
       setIsLoading(false);
+
+      // Kayıtlı kullanıcı bilgisi eski olabilir (ör. sonradan verilen
+      // yönetici rolü); arka planda tazelenir. Ağ hatası oturumu bozmaz.
+      if (storedToken) {
+        try {
+          const { user: fresh } = await getMe(storedToken);
+          await SecureStore.setItemAsync(USER_KEY, JSON.stringify(fresh));
+          setUser(fresh);
+        } catch {
+          // Çevrimdışı ya da sunucu ulaşılamıyor: kayıtlı bilgiyle devam.
+        }
+      }
     })();
   }, []);
 

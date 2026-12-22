@@ -16,7 +16,7 @@ const OPTIONS: { value: ThemePreference; label: string; icon: keyof typeof Ionic
 
 export default function SettingsScreen() {
   const { preference, setPreference } = useThemePreference();
-  const { token, signOut } = useAuth();
+  const { token, user, signOut } = useAuth();
   const [isDeleting, setIsDeleting] = useState(false);
 
   function handleSignOut() {
@@ -108,6 +108,23 @@ export default function SettingsScreen() {
           "Sistem" seçiliyken uygulama, telefonunun Ayarlar &gt; Görünüm ayarına göre otomatik
           açık/koyu temaya geçer.
         </Text>
+
+        {user?.role === "admin" ? (
+          <>
+            <Text className="text-ink-muted dark:text-slate-400 text-xs font-semibold uppercase mb-2 mt-8">
+              Yönetim
+            </Text>
+            <Pressable
+              onPress={() => router.push("/(app)/admin")}
+              accessibilityRole="button"
+              accessibilityLabel="Yönetim panelini aç"
+              className="bg-white dark:bg-[#151F2E] rounded-2xl border border-slate-100/80 dark:border-white/10 flex-row items-center px-4 py-3.5 active:opacity-70">
+              <Ionicons name="shield-checkmark-outline" size={20} color="#047857" />
+              <Text className="flex-1 ml-3 text-ink dark:text-white text-base">Yönetim Paneli</Text>
+              <Ionicons name="chevron-forward" size={18} color="#94a3b8" />
+            </Pressable>
+          </>
+        ) : null}
 
         <Text className="text-ink-muted dark:text-slate-400 text-xs font-semibold uppercase mb-2 mt-8">
           Hesap

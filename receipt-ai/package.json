@@ -9,6 +9,7 @@
   },
   "scripts": {
     "dev": "nodemon server.js",
+    "set-role": "node tools/setRole.js",
     "test": "node --experimental-vm-modules node_modules/jest/bin/jest.js"
   },
   "keywords": [

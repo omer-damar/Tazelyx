@@ -13,7 +13,9 @@ const consumptionLogRoute = require("./routes/consumptionLog");
 const wasteScoreRoute = require("./routes/wasteScore");
 const shoppingListRoute = require("./routes/shoppingList");
 const predictionsRoute = require("./routes/predictions");
+const adminRoute = require("./routes/admin");
 const { requireAuth } = require("./middleware/auth");
+const { requireAdmin } = require("./middleware/admin");
 const { safeErrorDetail } = require("./utils/errorResponse");
 
 // Express app'in tanımı, gerçek bir MongoDB bağlantısı kurmadan ve
@@ -117,6 +119,8 @@ app.use("/api/consumption-log", requireAuth, consumptionLogRoute);
 app.use("/api/waste-score", requireAuth, wasteScoreRoute);
 app.use("/api/shopping-list", requireAuth, shoppingListRoute);
 app.use("/api/predictions", requireAuth, predictionsRoute);
+// Yönetim paneli: yalnızca rolü "admin" olan hesaplar (bkz. middleware/admin.js).
+app.use("/api/admin", requireAuth, requireAdmin, adminRoute);
 
 // Tanımlı hiçbir route ile eşleşmeyen istekler için düzgün bir 404 yanıtı.
 // Bu middleware olmadan Express 5, bilinmeyen adresler için varsayılan
