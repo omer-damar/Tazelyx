@@ -1,5 +1,7 @@
 import Constants from "expo-constants";
 
+import { resetServerAwake } from "./serverWake";
+
 // Backend'in dinlediği port (receipt-ai/server.js).
 export const API_PORT = 4000;
 
@@ -29,6 +31,7 @@ export const DEFAULT_API_BASE_URL = resolveDefaultApiBaseUrl();
 let apiBaseUrlOverride: string | null = null;
 
 export function setApiBaseUrlOverride(url: string | null) {
+  if (url !== apiBaseUrlOverride) resetServerAwake();
   apiBaseUrlOverride = url;
 }
 

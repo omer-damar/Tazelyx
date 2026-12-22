@@ -2,6 +2,14 @@ import { File } from "expo-file-system";
 
 import { getApiBaseUrl } from "./config";
 import { recipeOptionsQuery, type RecipeOptions } from "./recipeOptions";
+import {
+  COLD_START_TIMEOUT_MS,
+  isCloudAddress,
+  isServerAwake,
+  markServerResponded,
+  timeoutFor,
+  trackRequest,
+} from "./serverWake";
 
 export class ApiError extends Error {
   status: number;
@@ -73,11 +81,20 @@ async function apiRequest<T>(
   // bu farkı hiç yakalayamaz. AbortController + setTimeout ikisinde de var
   // olan daha eski/temel API, bu yüzden ona geri dönüyoruz.
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+  // Bulut sunucusu uykudaysa (Render ücretsiz katmanı) uyanması ~1 dakika
+  // sürer; o sırada zaman aşımı uzatılır (bkz. lib/serverWake.ts). Yerel ağ
+  // adresinde uzatılmaz: yanlış Wi-Fi'deki kullanıcı hatayı yine hızlı görür.
+  const baseUrl = getApiBaseUrl();
+  const cloud = isCloudAddress(baseUrl);
+  const timeoutId = setTimeout(
+    () => controller.abort(),
+    cloud ? timeoutFor(timeoutMs) : timeoutMs
+  );
+  const finishTracking = cloud ? trackRequest() : () => {};
 
   let response: Response;
   try {
-    response = await fetch(`${getApiBaseUrl()}${path}`, {
+    response = await fetch(`${baseUrl}${path}`, {
       method,
       headers: {
         ...(formData ? {} : { "Content-Type": "application/json" }),
@@ -86,6 +103,7 @@ async function apiRequest<T>(
       body: formData ?? (body ? JSON.stringify(body) : undefined),
       signal: controller.signal,
     });
+    markServerResponded();
   } catch (error) {
     if (error instanceof Error && error.name === "AbortError") {
       throw new ApiError("Bağlantı zaman aşımına uğradı. İnternet/Wi-Fi bağlantını kontrol et.", 0);
@@ -93,6 +111,7 @@ async function apiRequest<T>(
     throw new ApiError("Sunucuya ulaşılamadı. İnternet/Wi-Fi bağlantını kontrol et.", 0);
   } finally {
     clearTimeout(timeoutId);
+    finishTracking();
   }
 
   const data = await response.json().catch(() => ({}));
@@ -115,9 +134,15 @@ async function apiRequest<T>(
 // /health ucunun yanıtındaki servis adıyla doğrular. Yanlış bir adres
 // kaydedilmesin ve oturum bilgileri başka bir sunucuya gitmesin diye adres
 // ancak bu kontrol geçerse kaydedilir.
-export async function checkServer(apiBaseUrl: string, timeoutMs = 6000): Promise<boolean> {
+// Yerel ağdaki bir adres ya hemen yanıt verir ya hiç vermez (6 sn yeter);
+// https ile başlayan bir bulut adresi ise uykudan uyanıyor olabilir.
+export async function checkServer(
+  apiBaseUrl: string,
+  timeoutMs = isCloudAddress(apiBaseUrl) ? COLD_START_TIMEOUT_MS : 6000
+): Promise<boolean> {
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+  const finishTracking = isCloudAddress(apiBaseUrl) ? trackRequest() : () => {};
   try {
     const response = await fetch(`${apiBaseUrl}/health`, { signal: controller.signal });
     if (!response.ok) return false;
@@ -127,7 +152,37 @@ export async function checkServer(apiBaseUrl: string, timeoutMs = 6000): Promise
     return false;
   } finally {
     clearTimeout(timeoutId);
+    finishTracking();
   }
+}
+
+// Uygulama açılınca (ve uzun süre arka planda kaldıktan sonra öne gelince)
+// sunucuyu arka planda uyandırır: kullanıcı giriş bilgilerini yazarken sunucu
+// büyük ihtimalle uyanmış olur. Sonucu beklenmez, hata verirse sessizce geçer.
+let wakeInFlight: Promise<void> | null = null;
+
+export function wakeServer(): Promise<void> {
+  const baseUrl = getApiBaseUrl();
+  // Yerel ağdaki geliştirme sunucusu uyumaz; uyandırmaya gerek yok.
+  if (!isCloudAddress(baseUrl) || isServerAwake()) return Promise.resolve();
+  if (wakeInFlight) return wakeInFlight;
+
+  wakeInFlight = (async () => {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), COLD_START_TIMEOUT_MS);
+    const finishTracking = trackRequest();
+    try {
+      await fetch(`${baseUrl}/health`, { signal: controller.signal });
+      markServerResponded();
+    } catch {
+      // Ağ yoksa ya da sunucu yanıt vermediyse asıl istek kendi hatasını gösterir.
+    } finally {
+      clearTimeout(timeoutId);
+      finishTracking();
+      wakeInFlight = null;
+    }
+  })();
+  return wakeInFlight;
 }
 
 export type AuthUser = {

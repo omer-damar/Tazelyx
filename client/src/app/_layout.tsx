@@ -9,11 +9,15 @@ import {
 } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import { useEffect } from "react";
+import { AppState } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
+
+import { ServerWakingNotice } from "@/components/ServerWakingNotice";
 
 import { AuthProvider, useAuth } from "@/context/AuthContext";
 import { AppThemeProvider, useThemePreference } from "@/context/ThemeContext";
 import { WasteScoreProvider } from "@/context/WasteScoreContext";
+import { wakeServer } from "@/lib/api";
 
 SplashScreen.preventAutoHideAsync();
 
@@ -26,6 +30,17 @@ SplashScreen.preventAutoHideAsync();
 enableLegacyHeaderAppearance();
 
 export default function RootLayout() {
+  // Ücretsiz bulut sunucusu 15 dakika boşta kalınca uyuyor. Açılışta ve
+  // uygulama öne geldiğinde arka planda uyandır; kullanıcı ekrana bakarken
+  // sunucu kendine gelsin (bkz. lib/serverWake.ts).
+  useEffect(() => {
+    wakeServer();
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state === "active") wakeServer();
+    });
+    return () => subscription.remove();
+  }, []);
+
   return (
     // Kiler listesindeki kaydırarak silme (swipe-to-delete) jesti için
     // react-native-gesture-handler'ın gerektirdiği kök sarmalayıcı.
@@ -34,6 +49,7 @@ export default function RootLayout() {
         <AuthProvider>
           <WasteScoreProvider>
             <NavigationThemeBridge />
+            <ServerWakingNotice />
           </WasteScoreProvider>
         </AuthProvider>
       </AppThemeProvider>
