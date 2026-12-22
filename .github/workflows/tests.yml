@@ -1,0 +1,72 @@
+# Her push'ta (master) ve her pull request'te backend ve uygulama testlerini
+# GitHub'ın temiz bir Linux makinesinde çalıştırır.
+#
+# Hiçbir sır (API anahtarı, veritabanı adresi) gerekmez:
+#   - backend'in entegrasyon testleri bellekte geçici bir MongoDB açar
+#     (mongodb-memory-server), dış AI servisleri testlerde taklit edilir,
+#   - uygulama testleri yalnızca saf mantığı (lib/) sınar.
+#
+# Not: Render, master'a gelen her push'u bu testlerin sonucunu beklemeden
+# yayına alır; bu iş akışı yalnızca kırılan bir testi hemen görünür kılar.
+name: Testler
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend (receipt-ai)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: receipt-ai
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: receipt-ai/package-lock.json
+
+      # mongodb-memory-server'ın indirdiği MongoDB ikili dosyası her seferinde
+      # yeniden indirilmesin.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/mongodb-binaries
+          key: mongodb-binaries-${{ runner.os }}-${{ hashFiles('receipt-ai/package-lock.json') }}
+
+      - run: npm ci
+      - run: npm test
+
+  client:
+    name: Uygulama (client)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: client
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: client/package-lock.json
+
+      - run: npm ci
+      - name: Tip denetimi
+        run: npx tsc --noEmit
+      - run: npm test
