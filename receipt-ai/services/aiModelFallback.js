@@ -38,6 +38,32 @@ function isRetryableWithAnotherModel(error) {
 // sunum/demo sırasında butona birkaç kez basıldığında bu, her seferinde
 // tekrarlanan gereksiz bir gecikmeydi.
 const QUOTA_COOLDOWN_MS = 60 * 60 * 1000; // 1 saat
+
+// Yanıtı hangi sağlayıcının/modelin verdiği — uygulamada küçük bir not
+// olarak gösteriliyor. SDK'nın yanıt nesnesini değiştirmemek için yanıta
+// bağlı bir WeakMap'te tutulur; bkz. getAiSource.
+const answeredBy = new WeakMap();
+
+function getAiSource(response) {
+  return (response && typeof response === "object" && answeredBy.get(response)) || null;
+}
+
+const PROVIDER_LABELS = { gemini: "Google Gemini", groq: "Groq", openai: "OpenAI" };
+
+// Kullanıcıya gösterilecek kısa etiket: "gemini-3.6-flash · Google Gemini",
+// "gpt-oss-120b · Groq". Groq model adlarındaki "openai/" gibi geliştirici
+// öneki atılır (sağlayıcı adı zaten yanında).
+function formatAiSource(source) {
+  if (!source || !source.model) return null;
+  const model = source.model.includes("/") ? source.model.split("/").pop() : source.model;
+  const provider = PROVIDER_LABELS[source.provider] || source.provider;
+  return provider ? `${model} · ${provider}` : model;
+}
+
+function remember(result, source) {
+  if (result && typeof result === "object") answeredBy.set(result, source);
+  return result;
+}
 const quotaCooldownUntil = new Map();
 
 // Kalan süre bundan azsa yeni bir model denemeye değmez: o kadar kısa
@@ -112,7 +138,7 @@ async function createChatCompletionWithFallback(
       const hasLaterModel = modelChain.slice(index + 1).some((m) => !isCoolingDown(m));
       const result = await create(model, hasLaterModel);
       quotaCooldownUntil.delete(model);
-      return result;
+      return remember(result, { model });
     } catch (error) {
       if (!isRetryableWithAnotherModel(error)) throw error;
 
@@ -134,7 +160,7 @@ async function createChatCompletionWithFallback(
   // zincirdeki ilk modelin cooldown'unu yine de bir kez zorla dener —
   // sessizce "hiçbir şey denemeden" başarısız olmamak için.
   if (!lastError) {
-    return create(modelChain[0]);
+    return remember(await create(modelChain[0]), { model: modelChain[0] });
   }
 
   throw lastError;
@@ -185,12 +211,13 @@ async function createChatCompletionAcrossProviders(stages, requestOptions, { dea
     }
 
     try {
-      return await createChatCompletionWithFallback(
+      const result = await createChatCompletionWithFallback(
         stage.client,
         stage.modelChain,
         { ...requestOptions, ...(stage.extraParams || {}) },
         { deadlineMs: stageDeadlineMs }
       );
+      return remember(result, { provider: stage.name, model: getAiSource(result)?.model });
     } catch (error) {
       if (!hasLaterStage || !isRetryableWithAnotherModel(error)) throw error;
       lastError = error;
@@ -206,6 +233,8 @@ async function createChatCompletionAcrossProviders(stages, requestOptions, { dea
 module.exports = {
   createChatCompletionWithFallback,
   createChatCompletionAcrossProviders,
+  getAiSource,
+  formatAiSource,
   MIN_ATTEMPT_MS,
   RESERVE_FOR_NEXT_MS,
 };

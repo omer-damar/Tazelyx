@@ -50,6 +50,7 @@ export default function UploadReceiptScreen() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [reviewItems, setReviewItems] = useState<ReviewItem[] | null>(null);
   const [isSaving, setIsSaving] = useState(false);
+  const [parsedBy, setParsedBy] = useState<string | null>(null);
   const [savedCount, setSavedCount] = useState<number | null>(null);
   const [datePickerForId, setDatePickerForId] = useState<string | null>(null);
   const [isAddingManualItem, setIsAddingManualItem] = useState(false);
@@ -108,6 +109,7 @@ export default function UploadReceiptScreen() {
     setErrorMessage(null);
     try {
       const uploadResult = await uploadReceipt(token, image);
+      setParsedBy(uploadResult.parsedBy ?? null);
       setReviewItems(
         uploadResult.parsedProducts.map((product, index) => ({
           ...product,
@@ -372,6 +374,13 @@ export default function UploadReceiptScreen() {
               className="items-center py-3 active:opacity-70">
               <Text className="text-ink-muted dark:text-slate-400">Vazgeç</Text>
             </Pressable>
+            {parsedBy && parsedBy !== "ai" ? (
+              <Text className="text-slate-400 dark:text-slate-500 text-xs text-center mb-2">
+                {parsedBy === "rules"
+                  ? "Fiş, kural tabanlı ayrıştırıcıyla okundu (yapay zekâ yanıt vermedi)"
+                  : `Fiş yapay zekâ ile okundu · ${parsedBy}`}
+              </Text>
+            ) : null}
           </>
         ) : (
           <>

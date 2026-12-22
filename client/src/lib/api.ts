@@ -273,6 +273,8 @@ export function getRecipeSuggestions(token: string) {
     message: string;
     prioritizedProducts: PrioritizedProduct[];
     recipes: { recipes: Recipe[] };
+    // Tarifleri üreten model (ör. "gpt-oss-120b · Groq"); eski sunucularda yok.
+    aiModel?: string | null;
   }>("/recipes/suggest", { token, timeoutMs: AI_REQUEST_TIMEOUT_MS });
 }
 
@@ -281,6 +283,9 @@ export type ParsedProduct = { name: string; quantity: number; unit: string };
 export type UploadReceiptResult = {
   message: string;
   parsedProducts: ParsedProduct[];
+  // Fişi ayrıştıran AI modelinin etiketi, AI kullanılamadıysa "rules"
+  // (kural tabanlı ayrıştırıcı). Eski sunucularda yok.
+  parsedBy?: string;
 };
 
 // Fiş yükleme JSON değil multipart/form-data gönderiyor: apiRequest() gövdeyi

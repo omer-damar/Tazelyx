@@ -1,5 +1,9 @@
 const config = require("../config");
-const { createChatCompletionAcrossProviders } = require("./aiModelFallback");
+const {
+  createChatCompletionAcrossProviders,
+  getAiSource,
+  formatAiSource,
+} = require("./aiModelFallback");
 const { createAiStages } = require("./aiProviders");
 
 // AMAÇ: Regex tabanlı market parser'ları (services/parsers/) her yeni market
@@ -100,6 +104,8 @@ async function parseReceiptWithAi(rawText) {
     throw new InvalidAiReceiptResponseError("products alanı eksik veya beklenen alanları içermiyor");
   }
 
+  // Uygulamada "fişi hangi model okudu" notu için (bkz. routes/upload.js).
+  parsed.aiModel = formatAiSource(getAiSource(response));
   return parsed;
 }
 

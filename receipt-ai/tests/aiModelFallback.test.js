@@ -2,6 +2,8 @@ const OpenAI = require("openai");
 const {
   createChatCompletionWithFallback,
   createChatCompletionAcrossProviders,
+  getAiSource,
+  formatAiSource,
 } = require("../services/aiModelFallback");
 
 function fakeClientThatFailsThenSucceeds(failuresByModel) {
@@ -335,5 +337,28 @@ describe("createChatCompletionAcrossProviders", () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+});
+
+describe("yanıtı veren modelin kaydı (uygulamadaki küçük not için)", () => {
+  const overloaded = () => new OpenAI.InternalServerError(503, undefined, undefined, undefined);
+
+  it("yedek sağlayıcı yanıt verdiyse onun adını ve modelini kaydeder", async () => {
+    const primary = { name: "gemini", modelChain: ["src1-a"], client: fakeClientThatFailsThenSucceeds({ "src1-a": overloaded() }) };
+    const backup = { name: "groq", modelChain: ["openai/src1-g"], client: fakeClientThatFailsThenSucceeds({}) };
+    const result = await createChatCompletionAcrossProviders([primary, backup], {});
+    expect(getAiSource(result)).toEqual({ provider: "groq", model: "openai/src1-g" });
+    expect(formatAiSource(getAiSource(result))).toBe("src1-g · Groq");
+  });
+
+  it("birincilin ikinci modeli yanıt verdiyse o model yazılır", async () => {
+    const primary = { name: "gemini", modelChain: ["src2-a", "src2-b"], client: fakeClientThatFailsThenSucceeds({ "src2-a": overloaded() }) };
+    const result = await createChatCompletionAcrossProviders([primary], {});
+    expect(formatAiSource(getAiSource(result))).toBe("src2-b · Google Gemini");
+  });
+
+  it("bilinmeyen yanıt için null döner", () => {
+    expect(getAiSource({})).toBeNull();
+    expect(formatAiSource(null)).toBeNull();
   });
 });

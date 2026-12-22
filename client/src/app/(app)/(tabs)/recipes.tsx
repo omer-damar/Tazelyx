@@ -112,6 +112,7 @@ export default function RecipesScreen() {
   const [isLoading, setIsLoading] = useState(false);
   const [hasSearched, setHasSearched] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [aiModel, setAiModel] = useState<string | null>(null);
 
   async function handleSuggest() {
     if (!token) return;
@@ -120,9 +121,11 @@ export default function RecipesScreen() {
     setErrorMessage(null);
     setHasSearched(true);
     try {
-      const { recipes: result, prioritizedProducts: products } = await getRecipeSuggestions(token);
+      const { recipes: result, prioritizedProducts: products, aiModel: model } =
+        await getRecipeSuggestions(token);
       setRecipes(result.recipes);
       setPrioritizedProducts(products);
+      setAiModel(model ?? null);
     } catch (error) {
       setRecipes([]);
       setErrorMessage(
@@ -201,9 +204,16 @@ export default function RecipesScreen() {
             </Text>
           </View>
         ) : (
-          recipes.map((recipe, index) => (
-            <RecipeCard key={index} recipe={recipe} prioritizedProducts={prioritizedProducts} />
-          ))
+          <>
+            {recipes.map((recipe, index) => (
+              <RecipeCard key={index} recipe={recipe} prioritizedProducts={prioritizedProducts} />
+            ))}
+            {aiModel ? (
+              <Text className="text-slate-400 dark:text-slate-500 text-xs text-center mt-1 mb-2">
+                Tarifler yapay zekâ ile üretildi · {aiModel}
+              </Text>
+            ) : null}
+          </>
         )}
       </ScrollView>
       </SafeAreaView>

@@ -147,6 +147,9 @@ router.get("/suggest", recipeSuggestLimiter, recipeDailyLimit, async (req, res) 
         expireDateSource: p.expireDateSource,
       })),
       recipes,
+      // Tarifleri üreten model (ör. "gpt-oss-120b · Groq"); uygulamada
+      // listenin altında küçük bir not olarak gösteriliyor.
+      aiModel: aiRecipes.aiModel || null,
     });
   } catch (error) {
     // OpenAI'den gelen timeout/rate-limit/kimlik doğrulama hataları, genel

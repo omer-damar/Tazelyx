@@ -109,9 +109,13 @@ router.post("/upload", receiptUploadLimiter, receiptDailyLimit, (req, res) => {
       // kota/geçersiz yanıt), desteklenen marketler için regex parser'a
       // düşülür — tamamen elimiz boş kalmasın diye bu yedek yol korunuyor.
       let rawParsedProducts;
+      // Fişi kimin ayrıştırdığı — uygulamada küçük bir not olarak gösteriliyor:
+      // AI modelinin adı ya da AI başarısız olduysa "rules" (regex parser).
+      let parsedBy = "rules";
       try {
         const aiResult = await parseReceiptWithAi(text);
         rawParsedProducts = aiResult.products;
+        parsedBy = aiResult.aiModel || "ai";
       } catch (aiError) {
         console.warn("AI fiş ayrıştırma başarısız, regex parser'a düşülüyor:", aiError.message);
         try {
@@ -151,6 +155,7 @@ router.post("/upload", receiptUploadLimiter, receiptDailyLimit, (req, res) => {
         message: "Fiş okundu, ürünleri incele ve kilere eklemek istediklerini onayla.",
         extractedText: text,
         parsedProducts,
+        parsedBy,
       });
     } catch (ocrError) {
       // Desteklenmeyen bir market fişi, OCR/parser'ın bir hatası değil;

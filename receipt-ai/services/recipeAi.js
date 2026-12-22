@@ -1,6 +1,10 @@
 const config = require("../config");
 const { normalizeProductName } = require("./shelfLife");
-const { createChatCompletionAcrossProviders } = require("./aiModelFallback");
+const {
+  createChatCompletionAcrossProviders,
+  getAiSource,
+  formatAiSource,
+} = require("./aiModelFallback");
 const { createAiStages } = require("./aiProviders");
 
 // AI sağlayıcısı config.js üzerinden (AI_PROVIDER ile) seçiliyor. Gemini/Groq
@@ -103,6 +107,8 @@ async function generateRecipeSuggestions(prompt) {
     throw new InvalidAiResponseError("recipes alanı eksik veya beklenen alanları içermiyor");
   }
 
+  // Uygulamada "hangi model üretti" notu için (bkz. routes/recipes.js).
+  parsed.aiModel = formatAiSource(getAiSource(response));
   return parsed;
 }
 
