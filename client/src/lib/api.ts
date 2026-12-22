@@ -1,6 +1,7 @@
 import { File } from "expo-file-system";
 
 import { getApiBaseUrl } from "./config";
+import { recipeOptionsQuery, type RecipeOptions } from "./recipeOptions";
 
 export class ApiError extends Error {
   status: number;
@@ -257,6 +258,8 @@ export type Recipe = {
   steps: string[];
   estimatedTime: string;
   tip: string;
+  // "Birkaç eksik olabilir" modunda kilerde olmayan malzemeler; diğer modlarda boş.
+  missingIngredients?: string[];
   sourceLink: { title: string; url: string } | null;
 };
 
@@ -268,14 +271,15 @@ export type PrioritizedProduct = {
   expireDateSource: "estimated" | "manual";
 };
 
-export function getRecipeSuggestions(token: string) {
+export function getRecipeSuggestions(token: string, options?: RecipeOptions) {
+  const query = options ? `?${recipeOptionsQuery(options)}` : "";
   return apiRequest<{
     message: string;
     prioritizedProducts: PrioritizedProduct[];
     recipes: { recipes: Recipe[] };
     // Tarifleri üreten model (ör. "gpt-oss-120b · Groq"); eski sunucularda yok.
     aiModel?: string | null;
-  }>("/recipes/suggest", { token, timeoutMs: AI_REQUEST_TIMEOUT_MS });
+  }>(`/recipes/suggest${query}`, { token, timeoutMs: AI_REQUEST_TIMEOUT_MS });
 }
 
 export type ParsedProduct = { name: string; quantity: number; unit: string };

@@ -62,6 +62,11 @@ function isValidRecipesPayload(payload) {
         typeof recipe.category === "string" &&
         typeof recipe.servings === "string" &&
         Array.isArray(recipe.ingredients) &&
+        recipe.ingredients.every((item) => typeof item === "string") &&
+        // Sihirbazdaki "birkaç eksik olabilir" modu için; eski yanıtlarda yok.
+        (recipe.missingIngredients === undefined ||
+          (Array.isArray(recipe.missingIngredients) &&
+            recipe.missingIngredients.every((item) => typeof item === "string"))) &&
         Array.isArray(recipe.steps) &&
         typeof recipe.estimatedTime === "string" &&
         typeof recipe.tip === "string"
@@ -140,6 +145,47 @@ function nameAppearsAsWholeWordWithSuffixTolerance(text, name) {
   return new RegExp(`\\b${escapeRegExp(name)}\\w{0,${SUFFIX_TOLERANCE}}\\b`).test(text);
 }
 
+// Malzeme satırının başındaki miktar/ölçü kısmını ve parantez içi notları
+// atıp asıl malzeme adını bırakır: "2 adet yumurta" -> "yumurta",
+// "1 yemek kaşığı tereyağı" -> "tereyagi", "200 g un, elenmiş" -> "un".
+// Gerçek olay (22.12.2026): kilerde "L Boy 15'Li Yumurta" varken "2 adet
+// yumurta" satırı eşleşmiyordu (ürün adı satırın, satır da ürün adının
+// içinde geçmiyor) — tarif ya eleniyor ya da yumurta "eksik" görünüyordu.
+const LEADING_MEASURE_WORDS = [
+  "su bardagi", "cay bardagi", "yemek kasigi", "tatli kasigi", "cay kasigi",
+  "orta boy", "buyuk boy", "kucuk boy", "bardak", "kasik", "fincan", "kase",
+  "adet", "tane", "gram", "gr", "g", "kg", "kilo", "ml", "lt", "litre",
+  "tutam", "dilim", "demet", "dis", "paket", "kutu", "avuc", "porsiyon",
+  "yarim", "ceyrek", "bir", "iki", "uc", "dort", "bes", "alti", "birkac",
+  "biraz", "buyuk", "orta", "kucuk",
+].sort((a, b) => b.length - a.length);
+
+function coreIngredientName(ingredientText) {
+  let text = normalizeProductName(ingredientText)
+    .replace(/\([^)]*\)/g, " ")
+    .replace(/[½¼¾⅓⅔]/g, " ")
+    .split(/,\s/)[0]
+    .replace(/\s{2,}/g, " ")
+    .trim();
+
+  let changed = true;
+  while (changed && text) {
+    changed = false;
+    const number = text.match(/^\d+(?:[.,/-]\d+)?\s*/);
+    if (number) {
+      text = text.slice(number[0].length);
+      changed = true;
+      continue;
+    }
+    const word = LEADING_MEASURE_WORDS.find((w) => text.startsWith(`${w} `));
+    if (word) {
+      text = text.slice(word.length + 1);
+      changed = true;
+    }
+  }
+  return text.trim();
+}
+
 // AI'ya "sadece kilerdekileri kullan" desek de, modeller bazen elimizde
 // olmayan bir malzemeyi (ör. "1 adet limon") tarife dahil edebiliyor. Prompt
 // tek başına yeterli bir güvence değil; bu yüzden dönen her tarifin
@@ -163,26 +209,74 @@ function ingredientIsAvailable(ingredientText, normalizedProductNames) {
   // tarifi elemeye yetiyordu (bkz. kullanıcı raporu, gerçek cihazda "uygun
   // tarif bulunamadı"). Tam kelime + ek toleransı zaten "su" → "sucuk" gibi
   // asılsız alt-dize eşleşmelerini önlüyor, iki yönü birden açmak güvenli.
-  return normalizedProductNames.some(
-    (productName) =>
-      nameAppearsAsWholeWordWithSuffixTolerance(normalizedIngredient, productName) ||
-      nameAppearsAsWholeWordWithSuffixTolerance(productName, normalizedIngredient)
+  const core = coreIngredientName(ingredientText);
+  const candidates = core.length >= 2 && core !== normalizedIngredient
+    ? [normalizedIngredient, core]
+    : [normalizedIngredient];
+
+  return normalizedProductNames.some((productName) =>
+    candidates.some(
+      (candidate) =>
+        nameAppearsAsWholeWordWithSuffixTolerance(candidate, productName) ||
+        nameAppearsAsWholeWordWithSuffixTolerance(productName, candidate)
+    )
   );
 }
 
-function filterRecipesToAvailableIngredients(recipesPayload, productNames) {
-  const normalizedProductNames = productNames.map(normalizeProductName);
-
-  const compliantRecipes = recipesPayload.recipes.filter((recipe) =>
-    recipe.ingredients.every((ingredient) =>
-      ingredientIsAvailable(ingredient, normalizedProductNames)
-    )
+function mentions(text, name) {
+  const a = normalizeProductName(text);
+  const b = normalizeProductName(name);
+  if (!a || !b) return false;
+  return (
+    nameAppearsAsWholeWordWithSuffixTolerance(a, b) ||
+    nameAppearsAsWholeWordWithSuffixTolerance(b, a)
   );
+}
+
+// allowMissing (sihirbazdaki "birkaç eksik olabilir" modu): kilerde olmayan
+// malzemeye en fazla maxMissing tane izin verilir. Eksik listesini modelin
+// beyanına bırakmıyoruz, malzemelerden KENDİMİZ çıkarıyoruz: kilerde olmayan
+// her malzeme, modelin missingIngredients'taki kısa adıyla (ör. "limon")
+// eşleşirse o adla, eşleşmezse malzeme satırının kendisiyle eksik sayılır.
+// Model kilerde OLAN bir şeyi eksik diye yazdıysa o ad listeden atılır.
+// Diğer modlarda davranış eskisiyle aynı: tek bir eksik malzeme tarifi eler.
+function filterRecipesToAvailableIngredients(
+  recipesPayload,
+  productNames,
+  { allowMissing = false, maxMissing = 3 } = {}
+) {
+  const normalizedProductNames = productNames.map(normalizeProductName);
+  const compliantRecipes = [];
+
+  for (const recipe of recipesPayload.recipes) {
+    const unavailable = recipe.ingredients.filter(
+      (ingredient) => !ingredientIsAvailable(ingredient, normalizedProductNames)
+    );
+
+    if (!allowMissing) {
+      if (unavailable.length === 0) compliantRecipes.push({ ...recipe, missingIngredients: [] });
+      continue;
+    }
+
+    const declared = (recipe.missingIngredients || []).filter(
+      (name) => !ingredientIsAvailable(name, normalizedProductNames)
+    );
+    const missing = [];
+    for (const ingredient of unavailable) {
+      const label = declared.find((name) => mentions(ingredient, name)) || ingredient;
+      if (!missing.includes(label)) missing.push(label);
+    }
+
+    if (missing.length <= maxMissing) {
+      compliantRecipes.push({ ...recipe, missingIngredients: missing });
+    }
+  }
 
   return { recipes: compliantRecipes };
 }
 
 module.exports = {
+  coreIngredientName,
   generateRecipeSuggestions,
   filterRecipesToAvailableIngredients,
   InvalidAiResponseError,

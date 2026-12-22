@@ -6,6 +6,7 @@
 process.env.GEMINI_API_KEY = process.env.GEMINI_API_KEY || "test-key-not-used";
 
 const {
+  coreIngredientName,
   filterRecipesToAvailableIngredients,
 } = require("../services/recipeAi");
 
@@ -141,3 +142,65 @@ describe("bidirectional, whole-word (+ suffix-tolerant) pantry matching", () => 
     expect(filter([r], ["domates"])).toHaveLength(1);
   });
 });
+
+describe("filterRecipesToAvailableIngredients - 'birkaç eksik olabilir' modu", () => {
+  const flexible = (recipes, pantry) =>
+    filterRecipesToAvailableIngredients({ recipes }, pantry, { allowMissing: true, maxMissing: 3 }).recipes;
+
+  it("varsayılan modda eksik malzemeli tarifi yine eler ve eksik listesini boşaltır", () => {
+    const ok = { ...recipe("Menemen", ["2 adet domates", "2 adet yumurta"]), missingIngredients: ["biber"] };
+    const result = filter([ok], ["domates", "yumurta"]);
+    expect(result).toHaveLength(1);
+    expect(result[0].missingIngredients).toEqual([]);
+  });
+
+  it("en fazla 3 eksiğe izin verir ve eksikleri modelin kısa adıyla yazar", () => {
+    const r = {
+      ...recipe("Limonlu Tavuk", ["500 g tavuk", "1 adet limon", "1 tutam kekik"]),
+      missingIngredients: ["limon", "kekik"],
+    };
+    const [kept] = flexible([r], ["tavuk"]);
+    expect(kept.missingIngredients).toEqual(["limon", "kekik"]);
+  });
+
+  it("modelin bildirmediği eksik malzemeyi de kendisi bulur", () => {
+    const r = { ...recipe("Limonlu Tavuk", ["500 g tavuk", "1 adet limon"]), missingIngredients: [] };
+    const [kept] = flexible([r], ["tavuk"]);
+    expect(kept.missingIngredients).toEqual(["1 adet limon"]);
+  });
+
+  it("kilerde olan bir malzemeyi eksik diye göstermez", () => {
+    const r = { ...recipe("Omlet", ["3 adet yumurta"]), missingIngredients: ["yumurta"] };
+    const [kept] = flexible([r], ["yumurta"]);
+    expect(kept.missingIngredients).toEqual([]);
+  });
+
+  it("3'ten fazla eksik malzemesi olan tarifi eler", () => {
+    const r = recipe("Paella", ["pirinç", "karides", "midye", "safran", "bezelye"]);
+    expect(flexible([r], ["pirinç"])).toHaveLength(0);
+  });
+});
+
+describe("markalı/uzun kiler adlarıyla eşleşme (miktar kısmı ayıklanarak)", () => {
+  it.each([
+    ["2 adet yumurta", "yumurta"],
+    ["1 yemek kaşığı tereyağı", "tereyagi"],
+    ["200 g un, elenmiş", "un"],
+    ["1 adet muz (içinden bir dilim)", "muz"],
+    ["yarım su bardağı süt", "sut"],
+    ["1,5 kg orta boy patates", "patates"],
+  ])("%s -> %s", (line, core) => {
+    expect(coreIngredientName(line)).toBe(core);
+  });
+
+  it("REGRESSION: kilerde 'L Boy 15'Li Yumurta' varken '2 adet yumurta' eksik sayılmaz", () => {
+    const r = recipe("Menemen", ["2 adet yumurta", "1 adet domates"]);
+    expect(filter([r], ["L Boy 15'Li Yumurta", "Salkım Domates"])).toHaveLength(1);
+  });
+
+  it("miktar ayıklama yeni yanlış eşleşme yaratmaz: 'un' somun ekmekte bulunmaz", () => {
+    const r = recipe("Kek", ["200 g un"]);
+    expect(filter([r], ["somun ekmek"])).toHaveLength(0);
+  });
+});
+

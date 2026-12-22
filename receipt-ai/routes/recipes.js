@@ -6,6 +6,13 @@ const {
   InvalidAiResponseError,
 } = require("../services/recipeAi");
 const { getUsableForRecipeProducts } = require("../services/productQueries");
+const {
+  MODES,
+  MAX_MISSING_INGREDIENTS,
+  InvalidRecipeOptionsError,
+  parseRecipeOptions,
+  buildRecipePrompt,
+} = require("../services/recipePrompt");
 const { findRelatedRealRecipe } = require("../services/recipeSearch");
 const { safeErrorDetail } = require("../utils/errorResponse");
 const { userRateLimit } = require("../middleware/userRateLimit");
@@ -25,80 +32,24 @@ const recipeDailyLimit = dailyLimit(
   "Bugünlük tarif önerisi sınırına ulaşıldı. Lütfen yarın tekrar dene."
 );
 
-function buildRecipePrompt(products) {
-  const now = new Date();
-
-  // products, getUsableForRecipeProducts() tarafından zaten effectiveExpireDate'e
-  // göre artan sırada döndürülür; burada tekrar sıralama yapılmaz.
-  const productLines = products.map((product) => {
-    const expireDate = new Date(product.effectiveExpireDate);
-    const diffMs = expireDate - now;
-    const diffDays = Math.ceil(diffMs / (1000 * 60 * 60 * 24));
-
-    return `- ${product.name} (${product.quantity} ${product.unit}), yaklaşık ${diffDays} gün içinde bozulabilir`;
-  });
-
-  return `
-KİLERDEKİ MALZEMELER (miktar ve tahmini bozulma süresiyle birlikte):
-${productLines.join("\n")}
-
-Bu liste sadece evdeki mevcut stok durumunu gösteriyor. Bir tarifte listedeki
-malzemelerin TAMAMINI kullanman gerekmiyor; her tarif için farklı, uygun bir
-alt küme seçebilirsin. Tek kısıtlama, aşağıdaki KESİN KURALLAR'ın dışına hiç
-çıkmaman.
-
-KESİN KURALLAR:
-1. SADECE yukarıdaki listede olan malzemeleri kullan. Tuz, karabiber, su ve
-   sıvı yağ dışında, listede OLMAYAN HİÇBİR malzemeyi tarife dahil etme —
-   eksik malzeme isteme, "şunu da eklerseniz" gibi öneri de yapma.
-2. Bozulma tarihi daha yakın olan ürünlere öncelik ver; önerdiğin tariflerden
-   en az biri, listedeki en kısa süre kalan ürünü kullansın.
-3. Belirtilen miktarların gerçekçi bir porsiyon için yeterli olup olmadığını
-   dikkate al; bir malzeme çok az miktardaysa (ör. 1 adet biber, 0.1 kg soğan)
-   o tarifte ana malzeme değil, tamamlayıcı/az miktarda kullanılan bir
-   malzeme olarak öner.
-4. Yukarıdaki malzemelerle iyi bir tarif çıkaramıyorsan, elindeki
-   malzemelerin daha azını kullanan daha basit bir tarif öner; yine de
-   listede olmayan bir malzemeye başvurma.
-
-GÖREV:
-Bu malzemelerle BİRBİRİNDEN FARKLI 3 tarif öner — üçü de aynı pişirme
-yöntemini (ör. üçü de sote/kavurma) kullanan benzer tarifler olmasın; mümkünse
-çorba/sulu yemek, fırın/kavurma tarzı ana yemek ve hızlı/pratik bir seçenek
-gibi farklı yemek türlerinden seç. Tarifleri, bir çeviri motoru gibi değil,
-gerçek bir Türk aşçının yazdığı gibi doğal ve akıcı Türkçeyle yaz.
-
-Her tarif için şu alanları ver:
-- title: Tarif adı
-- description: Kısa açıklama (1-2 cümle)
-- category: Yemek türü (ör. "Çorba", "Ana Yemek", "Aparatif/Pratik", "Salata")
-- servings: Kaç kişilik olduğu (ör. "2-3 kişilik")
-- ingredients: Gerekli malzemeler, miktarlarıyla birlikte (yalnızca yukarıdaki listeden + tuz/karabiber/su/sıvı yağ)
-- steps: Numaralı, kısa ve uygulanabilir hazırlanış adımları; gerçekçi pişirme süre ve yöntemlerine sadık kal
-- estimatedTime: Tahmini süre
-- tip: Varsa kısa ve işe yarar bir püf noktası (yoksa boş string bırak)
-
-Cevabın SADECE JSON formatında olsun, başka hiçbir açıklama ekleme. Tam olarak
-şu yapıda cevap ver:
-{
-  "recipes": [
-    {
-      "title": "...",
-      "description": "...",
-      "category": "...",
-      "servings": "...",
-      "ingredients": ["..."],
-      "steps": ["..."],
-      "estimatedTime": "...",
-      "tip": "..."
-    }
-  ]
-}
-`;
-}
-
-router.get("/suggest", recipeSuggestLimiter, recipeDailyLimit, async (req, res) => {
+// Uygulamadaki tarif sihirbazının seçimleri (öğün, malzeme modu, süre, kişi
+// sayısı). Parametresiz istek eski davranışı korur. Sınırlayıcılardan ÖNCE
+// doğrulanır: geçersiz bir istek kullanıcının ya da sunucunun kotasını yemesin.
+function validateRecipeOptions(req, res, next) {
   try {
+    req.recipeOptions = parseRecipeOptions(req.query);
+    next();
+  } catch (error) {
+    if (error instanceof InvalidRecipeOptionsError) {
+      return res.status(400).json({ message: error.message });
+    }
+    next(error);
+  }
+}
+
+router.get("/suggest", validateRecipeOptions, recipeSuggestLimiter, recipeDailyLimit, async (req, res) => {
+  try {
+    const options = req.recipeOptions;
     const products = await getUsableForRecipeProducts(req.userId);
 
     if (!products.length) {
@@ -107,7 +58,7 @@ router.get("/suggest", recipeSuggestLimiter, recipeDailyLimit, async (req, res) 
       });
     }
 
-    const prompt = buildRecipePrompt(products);
+    const prompt = buildRecipePrompt(products, options);
     // generateRecipeSuggestions artık AI yanıtını kendi içinde parse edip
     // şemasını doğruluyor; burada elimize geçen değer zaten güvenilir bir
     // { recipes: [...] } nesnesi.
@@ -117,7 +68,8 @@ router.get("/suggest", recipeSuggestLimiter, recipeDailyLimit, async (req, res) 
     // olmayan bir malzeme ekleyebiliyor; son güvenlik olarak burada eleniyor.
     const recipes = filterRecipesToAvailableIngredients(
       aiRecipes,
-      products.map((p) => p.name)
+      products.map((p) => p.name),
+      { allowMissing: MODES[options.mode].allowsMissing, maxMissing: MAX_MISSING_INGREDIENTS }
     );
 
     if (!recipes.recipes.length) {
@@ -147,6 +99,7 @@ router.get("/suggest", recipeSuggestLimiter, recipeDailyLimit, async (req, res) 
         expireDateSource: p.expireDateSource,
       })),
       recipes,
+      options,
       // Tarifleri üreten model (ör. "gpt-oss-120b · Groq"); uygulamada
       // listenin altında küçük bir not olarak gösteriliyor.
       aiModel: aiRecipes.aiModel || null,
