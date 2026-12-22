@@ -4,11 +4,11 @@
 # makinesinde yapılır. Çıkan .ipa imzasızdır; telefona kurarken Sideloadly
 # gibi bir araç onu kullanıcının kendi (ücretsiz) Apple hesabıyla imzalar.
 #
-# Sunucu adresi derlemeye GÖMÜLMEZ (EXPO_PUBLIC_API_URL bilerek tanımlı
-# değil): kurulu uygulamada giriş ekranındaki "Sunucu: … · Değiştir"
-# bağlantısından girilir (bkz. client/src/app/(auth)/server.tsx). Böylece
-# üretilen dosyada hiçbir IP adresi bulunmaz ve ağ değişince yeniden
-# derlemek gerekmez.
+# Varsayılan sunucu, buluttaki (Render) backend'in herkese açık adresidir;
+# uygulama kurulur kurulmaz ona bağlanır. Yerel bir sunucu denemek için
+# giriş ekranındaki "Sunucu: … · Değiştir" bağlantısından başka bir adres
+# girilebilir (bkz. client/src/app/(auth)/server.tsx). Derlemeye hiçbir
+# IP adresi konmaz.
 #
 # Yalnızca elle çalıştırılır: GitHub > Actions > "iOS imzasız IPA" > Run workflow.
 name: iOS imzasız IPA
@@ -29,6 +29,10 @@ jobs:
     # görüntüsü Xcode 26 ile geliyor.
     runs-on: macos-26
     timeout-minutes: 60
+    env:
+      # Expo, EXPO_PUBLIC_ ile başlayan değişkenleri derleme anında koda gömer
+      # (bkz. client/src/lib/config.ts).
+      EXPO_PUBLIC_API_URL: https://tazelyx-api.onrender.com/api
     defaults:
       run:
         working-directory: client
