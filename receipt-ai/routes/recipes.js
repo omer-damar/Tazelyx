@@ -14,6 +14,13 @@ const {
   buildRecipePrompt,
 } = require("../services/recipePrompt");
 const { findRelatedRealRecipe } = require("../services/recipeSearch");
+const {
+  matchRecipeToPantry,
+  applyCookedRecipe,
+  InvalidCookedRequestError,
+} = require("../services/recipeCooking");
+const SavedRecipe = require("../models/SavedRecipe");
+const mongoose = require("mongoose");
 const { safeErrorDetail } = require("../utils/errorResponse");
 const { userRateLimit } = require("../middleware/userRateLimit");
 const { dailyLimit } = require("../middleware/dailyLimit");
@@ -141,6 +148,143 @@ router.get("/suggest", validateRecipeOptions, recipeSuggestLimiter, recipeDailyL
 
     res.status(500).json({
       message: "AI tarif önerisi oluşturulurken hata oluştu.",
+      error: safeErrorDetail(error),
+    });
+  }
+});
+
+const isValidObjectId = (id) => typeof id === "string" && mongoose.Types.ObjectId.isValid(id);
+
+const MAX_INGREDIENTS = 40;
+const MAX_TEXT_LENGTH = 300;
+
+function isShortStringArray(value, maxItems) {
+  return (
+    Array.isArray(value) &&
+    value.length <= maxItems &&
+    value.every((item) => typeof item === "string" && item.length <= MAX_TEXT_LENGTH)
+  );
+}
+
+// "Bu tarifi yaptım" 1. adım: tarifin malzemelerinden hangilerinin kilerde
+// olduğunu ve ne kadar düşülmesinin önerildiğini döner. Hiçbir şey değiştirmez.
+router.post("/cooked/preview", async (req, res) => {
+  try {
+    const { ingredients } = req.body || {};
+    if (!isShortStringArray(ingredients, MAX_INGREDIENTS) || ingredients.length === 0) {
+      return res.status(400).json({ message: "ingredients metin listesi olmalı." });
+    }
+
+    const products = await getUsableForRecipeProducts(req.userId);
+    res.json({ matches: matchRecipeToPantry({ ingredients }, products) });
+  } catch (error) {
+    res.status(500).json({
+      message: "Kiler eşleştirmesi yapılırken hata oluştu.",
+      error: safeErrorDetail(error),
+    });
+  }
+});
+
+// "Bu tarifi yaptım" 2. adım: kullanıcının onayladığı miktarları kilerden düşer.
+router.post("/cooked", async (req, res) => {
+  try {
+    const result = await applyCookedRecipe(req.userId, (req.body || {}).items, isValidObjectId);
+    res.json({ message: "Kiler güncellendi.", ...result });
+  } catch (error) {
+    if (error instanceof InvalidCookedRequestError) {
+      return res.status(400).json({ message: error.message });
+    }
+    res.status(500).json({
+      message: "Kiler güncellenirken hata oluştu.",
+      error: safeErrorDetail(error),
+    });
+  }
+});
+
+const MAX_SAVED_RECIPES = 50;
+const SAVED_RECIPE_FIELDS = [
+  "title", "description", "category", "servings", "estimatedTime", "ingredients",
+  "missingIngredients", "steps", "tip", "nutrition", "sourceLink",
+];
+
+// Uygulamadan gelen tarifi yalnızca bilinen alanlarla ve makul boyutlarla
+// saklar — istemci keyfi büyüklükte/şekilde veri yazamasın.
+function pickSavedRecipe(recipe) {
+  if (!recipe || typeof recipe !== "object") return null;
+  if (typeof recipe.title !== "string" || !recipe.title.trim() || recipe.title.length > 200) return null;
+  if (!isShortStringArray(recipe.ingredients, MAX_INGREDIENTS)) return null;
+  if (!isShortStringArray(recipe.steps, MAX_INGREDIENTS)) return null;
+  if (recipe.missingIngredients !== undefined && !isShortStringArray(recipe.missingIngredients, 10)) {
+    return null;
+  }
+
+  const picked = {};
+  for (const field of SAVED_RECIPE_FIELDS) {
+    if (recipe[field] !== undefined) picked[field] = recipe[field];
+  }
+  if (JSON.stringify(picked).length > 20000) return null;
+  return picked;
+}
+
+router.get("/saved", async (req, res) => {
+  try {
+    const items = await SavedRecipe.find({ userId: req.userId }).sort({ createdAt: -1 });
+    res.json({ count: items.length, items });
+  } catch (error) {
+    res.status(500).json({
+      message: "Kayıtlı tarifler getirilirken hata oluştu.",
+      error: safeErrorDetail(error),
+    });
+  }
+});
+
+router.post("/saved", async (req, res) => {
+  try {
+    const recipe = pickSavedRecipe((req.body || {}).recipe);
+    if (!recipe) {
+      return res.status(400).json({ message: "Geçersiz tarif." });
+    }
+
+    // Aynı tarif iki kez kaydedilmesin (kalbe art arda basılması gibi).
+    const existing = await SavedRecipe.findOne({ userId: req.userId, title: recipe.title.trim() });
+    if (existing) {
+      return res.status(200).json({ message: "Bu tarif zaten kayıtlı.", item: existing });
+    }
+
+    const count = await SavedRecipe.countDocuments({ userId: req.userId });
+    if (count >= MAX_SAVED_RECIPES) {
+      return res.status(400).json({
+        message: `En fazla ${MAX_SAVED_RECIPES} tarif kaydedebilirsin. Yer açmak için birini sil.`,
+      });
+    }
+
+    const item = await SavedRecipe.create({
+      userId: req.userId,
+      title: recipe.title.trim(),
+      recipe,
+    });
+    res.status(201).json({ message: "Tarif kaydedildi.", item });
+  } catch (error) {
+    res.status(500).json({
+      message: "Tarif kaydedilirken hata oluştu.",
+      error: safeErrorDetail(error),
+    });
+  }
+});
+
+router.delete("/saved/:id", async (req, res) => {
+  try {
+    if (!isValidObjectId(req.params.id)) {
+      return res.status(400).json({ message: "Geçersiz tarif ID formatı." });
+    }
+    const item = await SavedRecipe.findOneAndDelete({ _id: req.params.id, userId: req.userId });
+    if (!item) {
+      return res.status(404).json({ message: "Tarif bulunamadı." });
+    }
+    res.json({ message: "Tarif silindi.", item });
+  } catch (error) {
+    res.status(500).json({
+      message: "Tarif silinirken hata oluştu.",
       error: safeErrorDetail(error),
     });
   }

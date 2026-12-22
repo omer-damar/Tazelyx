@@ -186,8 +186,11 @@ const LEADING_MEASURE_WORDS = [
   "biraz", "buyuk", "orta", "kucuk",
 ].sort((a, b) => b.length - a.length);
 
+// Modeller miktarı bazen ada sonradan ekliyor: "Pul biber - 1 çay kaşığı".
+const TRAILING_DETAIL = /\s[-–—:]\s/;
+
 function coreIngredientName(ingredientText) {
-  let text = normalizeProductName(ingredientText)
+  let text = normalizeProductName(String(ingredientText).split(TRAILING_DETAIL)[0])
     .replace(/\([^)]*\)/g, " ")
     .replace(/[½¼¾⅓⅔]/g, " ")
     .split(/,\s/)[0]
@@ -210,6 +213,26 @@ function coreIngredientName(ingredientText) {
     }
   }
   return text.trim();
+}
+
+// Eksik malzemenin alışveriş listesine de gidecek, okunur adı: miktar ve
+// açıklamalar atılır, yazım (Türkçe harfler, büyük harf) korunur.
+// "Pul biber - 1 çay kaşığı" -> "Pul biber", "2 yemek kaşığı bal" -> "bal".
+function missingIngredientLabel(ingredientText) {
+  const head = String(ingredientText)
+    .split(TRAILING_DETAIL)[0]
+    .replace(/\([^)]*\)/g, " ")
+    .split(/,\s/)[0]
+    .replace(/\s{2,}/g, " ")
+    .trim();
+  const words = head.split(" ");
+  const core = coreIngredientName(head);
+  // Baştaki miktar sözcüklerini, kalan kısım asıl adla eşleşene kadar at.
+  while (words.length > 1 && normalizeProductName(words.join(" ")) !== core) {
+    words.shift();
+  }
+  const label = words.join(" ").trim();
+  return label.length >= 2 ? label : String(ingredientText).trim();
 }
 
 // AI'ya "sadece kilerdekileri kullan" desek de, modeller bazen elimizde
@@ -235,17 +258,26 @@ function ingredientIsAvailable(ingredientText, normalizedProductNames) {
   // tarifi elemeye yetiyordu (bkz. kullanıcı raporu, gerçek cihazda "uygun
   // tarif bulunamadı"). Tam kelime + ek toleransı zaten "su" → "sucuk" gibi
   // asılsız alt-dize eşleşmelerini önlüyor, iki yönü birden açmak güvenli.
+  return normalizedProductNames.some((productName) =>
+    ingredientMatchesProduct(ingredientText, productName)
+  );
+}
+
+// Tek bir malzeme satırı, kilerdeki tek bir ürünle (normalize edilmiş adıyla)
+// eşleşiyor mu — hem tam satırla hem miktarı ayıklanmış asıl adla, iki yönlü.
+// "Bu tarifi yaptım"da hangi ürünün kilerden düşüleceğini bulmak için de
+// kullanılıyor (bkz. services/recipeCooking.js).
+function ingredientMatchesProduct(ingredientText, normalizedProductName) {
+  const normalizedIngredient = normalizeProductName(ingredientText);
   const core = coreIngredientName(ingredientText);
   const candidates = core.length >= 2 && core !== normalizedIngredient
     ? [normalizedIngredient, core]
     : [normalizedIngredient];
 
-  return normalizedProductNames.some((productName) =>
-    candidates.some(
-      (candidate) =>
-        nameAppearsAsWholeWordWithSuffixTolerance(candidate, productName) ||
-        nameAppearsAsWholeWordWithSuffixTolerance(productName, candidate)
-    )
+  return candidates.some(
+    (candidate) =>
+      nameAppearsAsWholeWordWithSuffixTolerance(candidate, normalizedProductName) ||
+      nameAppearsAsWholeWordWithSuffixTolerance(normalizedProductName, candidate)
   );
 }
 
@@ -289,7 +321,8 @@ function filterRecipesToAvailableIngredients(
     );
     const missing = [];
     for (const ingredient of unavailable) {
-      const label = declared.find((name) => mentions(ingredient, name)) || ingredient;
+      const label =
+        declared.find((name) => mentions(ingredient, name)) || missingIngredientLabel(ingredient);
       if (!missing.includes(label)) missing.push(label);
     }
 
@@ -314,8 +347,10 @@ function filterRecipesToAvailableIngredients(
 }
 
 module.exports = {
+  ingredientMatchesProduct,
   sanitizeNutrition,
   coreIngredientName,
+  missingIngredientLabel,
   generateRecipeSuggestions,
   filterRecipesToAvailableIngredients,
   InvalidAiResponseError,

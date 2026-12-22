@@ -440,3 +440,64 @@ export function deleteShoppingListItem(token: string, id: string) {
     token,
   });
 }
+
+// "Bu tarifi yaptım": tarifin malzemelerinden kilerde olanlar ve önerilen
+// düşülecek miktar (çevrilemeyen ölçülerde null — kullanıcı seçer).
+export type CookedMatch = {
+  productId: string;
+  name: string;
+  unit: string;
+  available: number;
+  ingredient: string;
+  suggestedQuantity: number | null;
+  effectiveExpireDate: string | null;
+};
+
+export type CookedResult = {
+  message: string;
+  finished: string[];
+  reduced: { name: string; remaining: number; unit: string }[];
+  rescued: string[];
+};
+
+export function previewCookedRecipe(token: string, ingredients: string[]) {
+  return apiRequest<{ matches: CookedMatch[] }>("/recipes/cooked/preview", {
+    method: "POST",
+    token,
+    body: { ingredients },
+  });
+}
+
+export function applyCookedRecipe(token: string, items: { productId: string; quantity: number }[]) {
+  return apiRequest<CookedResult>("/recipes/cooked", {
+    method: "POST",
+    token,
+    body: { items },
+  });
+}
+
+export type SavedRecipe = {
+  _id: string;
+  title: string;
+  recipe: Recipe;
+  createdAt: string;
+};
+
+export function getSavedRecipes(token: string) {
+  return apiRequest<{ count: number; items: SavedRecipe[] }>("/recipes/saved", { token });
+}
+
+export function saveRecipe(token: string, recipe: Recipe) {
+  return apiRequest<{ message: string; item: SavedRecipe }>("/recipes/saved", {
+    method: "POST",
+    token,
+    body: { recipe },
+  });
+}
+
+export function deleteSavedRecipe(token: string, id: string) {
+  return apiRequest<{ message: string; item: SavedRecipe }>(`/recipes/saved/${id}`, {
+    method: "DELETE",
+    token,
+  });
+}

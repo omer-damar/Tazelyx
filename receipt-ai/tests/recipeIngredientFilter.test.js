@@ -7,6 +7,7 @@ process.env.GEMINI_API_KEY = process.env.GEMINI_API_KEY || "test-key-not-used";
 
 const {
   coreIngredientName,
+  missingIngredientLabel,
   filterRecipesToAvailableIngredients,
 } = require("../services/recipeAi");
 
@@ -166,7 +167,7 @@ describe("filterRecipesToAvailableIngredients - 'birkaç eksik olabilir' modu", 
   it("modelin bildirmediği eksik malzemeyi de kendisi bulur", () => {
     const r = { ...recipe("Limonlu Tavuk", ["500 g tavuk", "1 adet limon"]), missingIngredients: [] };
     const [kept] = flexible([r], ["tavuk"]);
-    expect(kept.missingIngredients).toEqual(["1 adet limon"]);
+    expect(kept.missingIngredients).toEqual(["limon"]);
   });
 
   it("kilerde olan bir malzemeyi eksik diye göstermez", () => {
@@ -211,3 +212,24 @@ describe("markalı/uzun kiler adlarıyla eşleşme (miktar kısmı ayıklanarak)
   });
 });
 
+
+describe("missingIngredientLabel", () => {
+  it.each([
+    ["Pul biber - 1 çay kaşığı", "Pul biber"],
+    ["2 yemek kaşığı bal", "bal"],
+    ["1,5 kg orta boy patates", "patates"],
+    ["Soya sosu (isteğe göre)", "Soya sosu"],
+    ["Taze nane, ince kıyılmış", "Taze nane"],
+  ])("%s -> %s", (text, expected) => {
+    expect(missingIngredientLabel(text)).toBe(expected);
+  });
+
+  it("esnek modda bildirilmemiş eksik malzeme okunur adla listelenir", () => {
+    const result = filterRecipesToAvailableIngredients(
+      { recipes: [{ title: "Sucuklu yumurta", ingredients: ["L boy 15'li yumurta - 3 adet", "Pul biber - 1 çay kaşığı", "Tuz"] }] },
+      ["L Boy 15'li Yumurta"],
+      { allowMissing: true }
+    );
+    expect(result.recipes[0].missingIngredients).toEqual(["Pul biber"]);
+  });
+});

@@ -5,6 +5,7 @@ const Product = require("../models/Product");
 const ConsumptionLog = require("../models/ConsumptionLog");
 const UploadedReceipt = require("../models/UploadedReceipt");
 const ShoppingList = require("../models/ShoppingList");
+const SavedRecipe = require("../models/SavedRecipe");
 const {
   hashPassword,
   comparePassword,
@@ -323,6 +324,7 @@ router.delete("/account", requireAuth, async (req, res) => {
       ConsumptionLog.deleteMany({ userId }),
       UploadedReceipt.deleteMany({ userId }),
       ShoppingList.deleteMany({ userId }),
+      SavedRecipe.deleteMany({ userId }),
     ]);
 
     const deletedUser = await User.findByIdAndDelete(userId);
