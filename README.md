@@ -1,5 +1,7 @@
 # 🥬 Tazelyx — Akıllı Kiler
 
+[![Testler](https://github.com/omer-damar/Tazelyx/actions/workflows/tests.yml/badge.svg?branch=master)](https://github.com/omer-damar/Tazelyx/actions/workflows/tests.yml)
+
 **Tazelyx**, kilerinizdeki ürünleri takip eden, son kullanma tarihlerini yöneten, fiş
 fotoğrafından ürünleri otomatik tanıyan ve israfı azaltmaya yönelik davranışsal geri
 bildirim sunan bir akıllı kiler yönetim uygulamasıdır. React Native (Expo) tabanlı bir
@@ -265,6 +267,10 @@ cd receipt-ai && npm test    # sunucu: Jest + bellek içi MongoDB
 cd client && npm test        # istemci: Jest
 cd client && npx tsc --noEmit
 ```
+
+Aynı komutlar master'a yapılan her push'ta ve her pull request'te GitHub Actions
+üzerinde otomatik çalışır (`.github/workflows/tests.yml`); sonuç README'nin başındaki
+rozette görünür. Testler hiçbir sır gerektirmez.
 
 ---
 
