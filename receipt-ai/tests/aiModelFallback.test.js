@@ -202,6 +202,34 @@ describe("createChatCompletionWithFallback", () => {
       }
     });
 
+    it("REGRESSION: asılı kalan modeller bütçeyi bitirmeden sonraki modele süre bırakılır", async () => {
+      // Gerçek olay (22.12.2026, bulut): iki model yanıt vermeden asılı kalıp
+      // 75 sn'lik bütçenin tamamını tüketti, çalışan üçüncü model hiç denenmedi.
+      jest.useFakeTimers();
+      try {
+        const create = jest.fn(async ({ model }, { timeout }) => {
+          if (model !== "dl4-c") {
+            jest.advanceTimersByTime(timeout); // zaman aşımına kadar asılı kalır
+            throw timeoutError();
+          }
+          return { model, ok: true };
+        });
+        const client = { timeout: 45 * 1000, chat: { completions: { create } } };
+
+        const result = await createChatCompletionWithFallback(
+          client,
+          ["dl4-a", "dl4-b", "dl4-c"],
+          {},
+          { deadlineMs: 75 * 1000 }
+        );
+
+        expect(result).toEqual({ model: "dl4-c", ok: true });
+        expect(create.mock.calls.map((call) => call[1].timeout)).toEqual([45 * 1000, 15 * 1000, 15 * 1000]);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
     it("bütçe verilmezse eski davranış sürer: tüm zincir denenir, ek seçenek gönderilmez", async () => {
       const client = fakeClientThatFailsThenSucceeds({
         "dl3-a": timeoutError(),

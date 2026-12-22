@@ -44,6 +44,12 @@ const quotaCooldownUntil = new Map();
 // sürede yanıt vermesi pek olası değil, kullanıcı boşuna bekler.
 const MIN_ATTEMPT_MS = 5 * 1000;
 
+// Arkada denenmemiş bir model daha varsa, bir denemenin bütçenin tamamını
+// yiyip ona hiç sıra bırakmaması için ayrılan pay. Gerçek bir olay
+// (22.12.2026, bulut): iki model art arda yanıt vermeden asılı kalıp 75 sn'nin
+// tamamını tüketti; o an çalışan tek model (flash-lite, ~4 sn) hiç denenmedi.
+const RESERVE_FOR_NEXT_MS = 15 * 1000;
+
 // deadlineMs (isteğe bağlı): zincirin TOPLAM süre bütçesi. Verilirse her
 // deneme yalnızca kalan süre kadar beklenir ve kalan süre MIN_ATTEMPT_MS'nin
 // altına düşünce yeni model denenmez; son gerçek hata fırlatılır (çağıranlar
@@ -59,21 +65,33 @@ async function createChatCompletionWithFallback(
   const startedAt = now;
 
   // İstemcinin kendi zaman aşımı kalan süreden kısaysa o geçerli kalır.
-  function attemptOptions() {
+  // Arkada denenecek model varsa kalan süreden RESERVE_FOR_NEXT_MS ona
+  // ayrılır; ayrıldıktan sonra MIN_ATTEMPT_MS bile kalmıyorsa ayırmaya
+  // değmez, bu deneme kalan sürenin tamamını alır.
+  function attemptOptions(hasLaterModel) {
     if (!deadlineMs) return undefined;
     const remaining = deadlineMs - (Date.now() - startedAt);
-    return { timeout: Math.max(1, Math.min(remaining, client.timeout ?? remaining)) };
+    let budget = remaining;
+    if (hasLaterModel && remaining - RESERVE_FOR_NEXT_MS >= MIN_ATTEMPT_MS) {
+      budget = remaining - RESERVE_FOR_NEXT_MS;
+    }
+    return { timeout: Math.max(1, Math.min(budget, client.timeout ?? budget)) };
   }
 
-  function create(model) {
-    const options = attemptOptions();
+  function isCoolingDown(model) {
+    const expiresAt = quotaCooldownUntil.get(model);
+    return Boolean(expiresAt && expiresAt > now);
+  }
+
+  function create(model, hasLaterModel = false) {
+    const options = attemptOptions(hasLaterModel);
     const body = { ...requestOptions, model };
     return options
       ? client.chat.completions.create(body, options)
       : client.chat.completions.create(body);
   }
 
-  for (const model of modelChain) {
+  for (const [index, model] of modelChain.entries()) {
     const cooldownExpiresAt = quotaCooldownUntil.get(model);
     if (cooldownExpiresAt && cooldownExpiresAt > now) {
       const minutesLeft = Math.ceil((cooldownExpiresAt - now) / 60000);
@@ -91,7 +109,8 @@ async function createChatCompletionWithFallback(
     }
 
     try {
-      const result = await create(model);
+      const hasLaterModel = modelChain.slice(index + 1).some((m) => !isCoolingDown(m));
+      const result = await create(model, hasLaterModel);
       quotaCooldownUntil.delete(model);
       return result;
     } catch (error) {
