@@ -206,10 +206,15 @@ Her tarif için şu alanları ver:
 - steps: Numaralı, kısa ve uygulanabilir hazırlanış adımları; gerçekçi pişirme süre ve yöntemlerine sadık kal
 - estimatedTime: Tahmini süre
 - tip: Varsa kısa ve işe yarar bir püf noktası (yoksa boş string bırak)
-- nutrition: 1 PORSİYON için tahmini besin değerleri, yalnızca sayı olarak:
-  calories (kcal), protein (g), carbs (karbonhidrat, g), fat (yağ, g). Değerleri
-  tarifteki gerçek malzeme miktarlarından ve porsiyon sayısından hesapla;
-  calories yaklaşık 4×protein + 4×carbs + 9×fat ile tutarlı olsun.
+- servingCount: Tarifin kaç porsiyon olduğu, tek bir tam sayı; servings ile
+  uyumlu olsun ("2-3 kişilik" ise 3)
+- totalNutrition: TARİFİN TAMAMI (bütün malzemelerin toplamı) için tahmini
+  besin değerleri, yalnızca sayı olarak: calories (kcal), protein (g), carbs
+  (karbonhidrat, g), fat (yağ, g). Porsiyona BÖLME, bölmeyi biz yapacağız.
+  Her malzemenin tarifteki miktarını grama çevirip değerlerini topla; sıvı
+  yağ, tereyağı, peynir, şeker gibi az kullanılan ama kalorisi yüksek
+  malzemeleri atlama (su ve tuz 0). calories yaklaşık 4×protein + 4×carbs +
+  9×fat ile tutarlı olsun.
 
 Cevabın SADECE JSON formatında olsun, başka hiçbir açıklama ekleme. Tam olarak
 şu yapıda cevap ver:
@@ -225,7 +230,8 @@ Cevabın SADECE JSON formatında olsun, başka hiçbir açıklama ekleme. Tam ol
       "steps": ["..."],
       "estimatedTime": "...",
       "tip": "...",
-      "nutrition": { "calories": 0, "protein": 0, "carbs": 0, "fat": 0 }
+      "servingCount": 0,
+      "totalNutrition": { "calories": 0, "protein": 0, "carbs": 0, "fat": 0 }
     }
   ]
 }

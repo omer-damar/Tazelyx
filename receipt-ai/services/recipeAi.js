@@ -74,13 +74,18 @@ function isValidRecipesPayload(payload) {
   );
 }
 
-// Besin değerleri yapay zekânın TAHMİNİ; uygulamada da öyle yazıyor. Saçma
-// bir tahmin göstermemek için sunucu iki kontrol yapar, biri tutmazsa o
-// tarifin besin bölümü hiç gösterilmez (null):
-//   1) her değer makul aralıkta bir sayı olmalı,
+// Besin değerleri yapay zekânın TAHMİNİ; uygulamada da öyle yazıyor.
+// Model eskiden porsiyon başı değeri kendisi veriyordu ve bölmeyi sık sık
+// atlıyordu (gerçek örnek, 23.12.2026: 2 kişilik, 300 g tavuklu tarifte
+// porsiyon başına 90 g protein; 300 g tavuğun tamamında ~70 g var). Bu
+// yüzden artık tarifin TOPLAM değeri ve porsiyon sayısı ayrı isteniyor,
+// bölmeyi sunucu yapıyor. Saçma bir tahmin göstermemek için porsiyon başı
+// değer iki kontrolden geçer, biri tutmazsa besin bölümü hiç gösterilmez:
+//   1) her değer bir ev yemeği porsiyonu için makul aralıkta olmalı,
 //   2) kalori, makrolardan hesaplanan enerjiyle (4/4/9 kcal/g) en fazla
 //      %25 (küçük değerlerde 60 kcal) farklı olabilir.
-const NUTRITION_LIMITS = { calories: [10, 3000], protein: [0, 250], carbs: [0, 400], fat: [0, 250] };
+const NUTRITION_LIMITS = { calories: [10, 1500], protein: [0, 80], carbs: [0, 200], fat: [0, 100] };
+const MAX_SERVING_COUNT = 12;
 
 // Modeller sayıyı bazen birimiyle ya da Türkçe ondalıkla yazıyor ("350 kcal",
 // "12,5 g"); bunlar da kabul edilir. Sayı içermeyen metin NaN olur.
@@ -114,6 +119,32 @@ function sanitizeNutrition(nutrition) {
   const tolerance = Math.max(60, values.calories * 0.25);
   if (Math.abs(values.calories - fromMacros) > tolerance) return null;
   return values;
+}
+
+// Porsiyon sayısı önce servingCount alanından, yoksa "2-3 kişilik" gibi
+// servings metninden (aralıkta büyük sayı) okunur.
+function servingCountOf(recipe) {
+  const declared = toNutritionNumber(recipe.servingCount);
+  const fromText = (String(recipe.servings ?? "").match(/\d+/g) || []).map(Number);
+  const fromTextMax = fromText.length ? Math.max(...fromText) : NaN;
+  const count = Number.isFinite(declared) ? declared : fromTextMax;
+  if (!Number.isInteger(count) || count < 1 || count > MAX_SERVING_COUNT) return null;
+  return count;
+}
+
+// { nutrition, reason }: porsiyon başı değer ya da gösterilmeme nedeni.
+function perServingNutrition(recipe) {
+  const total = recipe.totalNutrition;
+  if (!total || typeof total !== "object") return { nutrition: null, reason: "toplam alanı yok" };
+  const count = servingCountOf(recipe);
+  if (!count) return { nutrition: null, reason: "porsiyon sayısı yok" };
+  const perServing = {};
+  for (const key of Object.keys(NUTRITION_LIMITS)) {
+    perServing[key] = toNutritionNumber(total[key]) / count;
+  }
+  const nutrition = sanitizeNutrition(perServing);
+  const reason = nutrition ? null : nutritionRejectReason(perServing) || "kalori makrolarla tutarsız";
+  return { nutrition, reason };
 }
 
 async function generateRecipeSuggestions(prompt) {
@@ -159,12 +190,14 @@ async function generateRecipeSuggestions(prompt) {
   }
 
   for (const recipe of parsed.recipes) {
-    const raw = recipe.nutrition;
-    recipe.nutrition = sanitizeNutrition(raw);
-    if (!recipe.nutrition) {
-      const reason = nutritionRejectReason(raw) || "kalori makrolarla tutarsız";
-      console.warn(`Besin değeri gösterilmeyecek (${reason}): "${recipe.title}" ${JSON.stringify(raw ?? null)}`);
+    const { nutrition, reason } = perServingNutrition(recipe);
+    if (!nutrition) {
+      const raw = { servingCount: recipe.servingCount, servings: recipe.servings, totalNutrition: recipe.totalNutrition };
+      console.warn(`Besin değeri gösterilmeyecek (${reason}): "${recipe.title}" ${JSON.stringify(raw)}`);
     }
+    recipe.nutrition = nutrition;
+    delete recipe.totalNutrition;
+    delete recipe.servingCount;
   }
 
   // Uygulamada "hangi model üretti" notu için (bkz. routes/recipes.js).
@@ -425,6 +458,7 @@ function filterRecipesToAvailableIngredients(
 module.exports = {
   ingredientMatchesProduct,
   sanitizeNutrition,
+  perServingNutrition,
   coreIngredientName,
   missingIngredientLabel,
   generateRecipeSuggestions,
