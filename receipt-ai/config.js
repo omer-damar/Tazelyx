@@ -2,6 +2,12 @@
 // Amaç: aynı değerin (örn. "yakında bozulacak" eşiği) birden fazla
 // dosyada tekrar tekrar hardcoded yazılmasını önlemek.
 
+// Ortam değişkeninden pozitif tam sayı okur; geçersizse varsayılana düşer.
+function positiveIntFromEnv(name, fallback) {
+  const value = Number.parseInt(process.env[name], 10);
+  return Number.isInteger(value) && value > 0 ? value : fallback;
+}
+
 // Sağlayıcıdan bağımsız AI istemci ayarları. AI_PROVIDER'ı (ve ilgili API
 // anahtarını) .env üzerinden değiştirerek services/recipeAi.js'e hiç
 // dokunmadan Gemini/Groq/OpenAI arasında geçiş yapılabilir — ileride
@@ -163,6 +169,15 @@ module.exports = {
   USER_RATE_LIMITS: {
     receiptUpload: { windowMs: 60 * 60 * 1000, max: 20 },
     recipeSuggest: { windowMs: 60 * 60 * 1000, max: 15 },
+  },
+
+  // Tüm kullanıcılar toplamında günlük tavan (bkz. services/dailyQuota.js).
+  // Çok sayıda hesap açılarak kotaların/ücretin şişirilmesine karşı; normal
+  // kullanımda dolmaz. Render panelinden ortam değişkeniyle değiştirilebilir.
+  GLOBAL_DAILY_LIMITS: {
+    receiptUpload: positiveIntFromEnv("DAILY_RECEIPT_LIMIT", 100),
+    recipeSuggest: positiveIntFromEnv("DAILY_RECIPE_LIMIT", 300),
+    shelfLifeAi: positiveIntFromEnv("DAILY_SHELF_LIFE_AI_LIMIT", 300),
   },
 
   // İsraf Skoru: üstel-sönümlü ağırlıklı oran modelinin sönüm katsayısı

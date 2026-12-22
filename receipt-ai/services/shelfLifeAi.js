@@ -1,6 +1,7 @@
 const OpenAI = require("openai");
 const config = require("../config");
 const { createChatCompletionWithFallback } = require("./aiModelFallback");
+const { createDailyQuota } = require("./dailyQuota");
 
 // AMAÇ: services/shelfLife.js'teki sabit shelfLifeMap sadece ~20 temel ürünü
 // (süt, domates, tavuk vb.) biliyor — bilmediği HER ŞEY (paketli atıştırmalık,
@@ -34,7 +35,16 @@ bir süre ver; dondurulmuş/konserve/kuru gıda/paketli atıştırmalık/içecek
 ömürlü bir ürünse çok daha uzun bir süre ver. Cevabın SADECE şu JSON formatında
 olsun, başka hiçbir açıklama ekleme: {"days": <pozitif tam sayı>}`;
 
+// Elle ürün eklemek de bu çağrıyı tetikleyebildiği için (fiş yüklemeden
+// bağımsız) ayrı bir günlük tavan. Dolunca AI'ya hiç gidilmez; çağıran taraf
+// her zamanki gibi DEFAULT_SHELF_LIFE_DAYS'e düşer.
+const dailyQuota = createDailyQuota(config.GLOBAL_DAILY_LIMITS.shelfLifeAi);
+
 async function estimateShelfLifeDaysWithAi(productName) {
+  if (process.env.NODE_ENV !== "test" && !dailyQuota.tryConsume()) {
+    console.warn("AI raf ömrü tahmini: günlük tavan doldu, varsayılan süre kullanılıyor.");
+    return null;
+  }
   try {
     const response = await createChatCompletionWithFallback(client, config.AI_MODEL_CHAIN, {
       messages: [

@@ -11,6 +11,8 @@ const { cleanDisplayName } = require("../services/shelfLife");
 const { normalizeUnit } = require("../services/productValidation");
 const { safeErrorDetail } = require("../utils/errorResponse");
 const { userRateLimit } = require("../middleware/userRateLimit");
+const { dailyLimit } = require("../middleware/dailyLimit");
+const { createDailyQuota } = require("../services/dailyQuota");
 const config = require("../config");
 
 const router = express.Router();
@@ -25,6 +27,12 @@ const receiptUploadLimiter = userRateLimit({
   ...config.USER_RATE_LIMITS.receiptUpload,
   message: "Kısa sürede çok fazla fiş yükledin. Lütfen biraz sonra tekrar dene.",
 });
+
+// Her fiş Google Vision + AI çağrısı demek; tüm kullanıcılar için günlük tavan.
+const receiptDailyLimit = dailyLimit(
+  createDailyQuota(config.GLOBAL_DAILY_LIMITS.receiptUpload),
+  "Bugünlük fiş okuma sınırına ulaşıldı. Lütfen yarın tekrar dene."
+);
 
 const storage = multer.diskStorage({
   destination: function (req, file, cb) {
@@ -57,7 +65,7 @@ const upload = multer({
   },
 });
 
-router.post("/upload", receiptUploadLimiter, (req, res) => {
+router.post("/upload", receiptUploadLimiter, receiptDailyLimit, (req, res) => {
   upload.single("receipt")(req, res, async function (err) {
     if (err) {
       return res.status(400).json({
