@@ -97,7 +97,7 @@ router.get("/suggest", validateRecipeOptions, recipeAiEnabled, recipeSuggestLimi
     // tanımlı değilse bu sessizce null döner, tarifler linksiz gösterilir.
     await Promise.all(
       recipes.recipes.map(async (recipe) => {
-        recipe.sourceLink = await findRelatedRealRecipe(`${recipe.title} tarifi`);
+        recipe.sourceLink = await findRelatedRealRecipe(recipe.title);
       })
     );
 
