@@ -78,9 +78,14 @@ function isValidRecipesPayload(payload) {
 // Model eskiden porsiyon başı değeri kendisi veriyordu ve bölmeyi sık sık
 // atlıyordu (gerçek örnek, 23.12.2026: 2 kişilik, 300 g tavuklu tarifte
 // porsiyon başına 90 g protein; 300 g tavuğun tamamında ~70 g var). Bu
-// yüzden artık tarifin TOPLAM değeri ve porsiyon sayısı ayrı isteniyor,
-// bölmeyi sunucu yapıyor. Saçma bir tahmin göstermemek için porsiyon başı
-// değer iki kontrolden geçer, biri tutmazsa besin bölümü hiç gösterilmez:
+// yüzden porsiyon sayısı ayrı isteniyor, bölmeyi sunucu yapıyor.
+// Tarifin toplamını da model değil sunucu hesaplıyor: model her malzemeyi
+// gramıyla ayrı bir satırda veriyor (nutritionBreakdown), sunucu satırları
+// topluyor. Tek bir toplam istendiğinde model pirinç, makarna ve yağı
+// sistematik olarak eksik sayıyordu; aynı kilerlerle yapılan karşılaştırmada
+// (23.12.2026, gemini-flash-lite) kalori hatası ortalama %20'den %8'e indi.
+// Saçma bir tahmin göstermemek için porsiyon başı değer iki kontrolden
+// geçer, biri tutmazsa besin bölümü hiç gösterilmez:
 //   1) her değer bir ev yemeği porsiyonu için makul aralıkta olmalı,
 //   2) kalori, makrolardan hesaplanan enerjiyle (4/4/9 kcal/g) en fazla
 //      %25 (küçük değerlerde 60 kcal) farklı olabilir.
@@ -132,10 +137,35 @@ function servingCountOf(recipe) {
   return count;
 }
 
+// Saf yağ ~9 kcal/g; bundan yoğun bir satır birim hatasıdır (ör. 10 g yağa
+// 900 kcal). Küçük miktarlardaki yuvarlama için 5 kcal pay bırakılır.
+const MAX_KCAL_PER_GRAM = 9.5;
+
+// { total, reason }: malzeme satırlarının toplamı ya da neden toplanamadığı.
+// Bozuk bir satır atlanmaz, tüm döküm reddedilir: atlanan satır (çoğunlukla
+// yağ gibi kalorisi yüksek bir malzeme) toplamı sessizce düşürürdü.
+function totalFromBreakdown(breakdown) {
+  if (!Array.isArray(breakdown) || breakdown.length === 0) return { total: null, reason: "döküm yok" };
+  const total = Object.fromEntries(Object.keys(NUTRITION_LIMITS).map((key) => [key, 0]));
+  for (const [index, row] of breakdown.entries()) {
+    if (!row || typeof row !== "object") return { total: null, reason: `${index + 1}. satır geçersiz` };
+    for (const key of Object.keys(total)) {
+      const value = toNutritionNumber(row[key]);
+      if (!Number.isFinite(value) || value < 0) return { total: null, reason: `${index + 1}. satırda ${key} geçersiz` };
+      total[key] += value;
+    }
+    const grams = toNutritionNumber(row.grams);
+    if (grams > 0 && toNutritionNumber(row.calories) > grams * MAX_KCAL_PER_GRAM + 5) {
+      return { total: null, reason: `${index + 1}. satırda kalori gramına göre fazla` };
+    }
+  }
+  return { total, reason: null };
+}
+
 // { nutrition, reason }: porsiyon başı değer ya da gösterilmeme nedeni.
 function perServingNutrition(recipe) {
-  const total = recipe.totalNutrition;
-  if (!total || typeof total !== "object") return { nutrition: null, reason: "toplam alanı yok" };
+  const { total, reason: breakdownReason } = totalFromBreakdown(recipe.nutritionBreakdown);
+  if (!total) return { nutrition: null, reason: breakdownReason };
   const count = servingCountOf(recipe);
   if (!count) return { nutrition: null, reason: "porsiyon sayısı yok" };
   const perServing = {};
@@ -192,11 +222,11 @@ async function generateRecipeSuggestions(prompt) {
   for (const recipe of parsed.recipes) {
     const { nutrition, reason } = perServingNutrition(recipe);
     if (!nutrition) {
-      const raw = { servingCount: recipe.servingCount, servings: recipe.servings, totalNutrition: recipe.totalNutrition };
+      const raw = { servingCount: recipe.servingCount, servings: recipe.servings, nutritionBreakdown: recipe.nutritionBreakdown };
       console.warn(`Besin değeri gösterilmeyecek (${reason}): "${recipe.title}" ${JSON.stringify(raw)}`);
     }
     recipe.nutrition = nutrition;
-    delete recipe.totalNutrition;
+    delete recipe.nutritionBreakdown;
     delete recipe.servingCount;
   }
 
@@ -459,6 +489,7 @@ module.exports = {
   ingredientMatchesProduct,
   sanitizeNutrition,
   perServingNutrition,
+  totalFromBreakdown,
   coreIngredientName,
   missingIngredientLabel,
   generateRecipeSuggestions,

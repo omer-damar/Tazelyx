@@ -208,13 +208,13 @@ Her tarif için şu alanları ver:
 - tip: Varsa kısa ve işe yarar bir püf noktası (yoksa boş string bırak)
 - servingCount: Tarifin kaç porsiyon olduğu, tek bir tam sayı; servings ile
   uyumlu olsun ("2-3 kişilik" ise 3)
-- totalNutrition: TARİFİN TAMAMI (bütün malzemelerin toplamı) için tahmini
-  besin değerleri, yalnızca sayı olarak: calories (kcal), protein (g), carbs
-  (karbonhidrat, g), fat (yağ, g). Porsiyona BÖLME, bölmeyi biz yapacağız.
-  Her malzemenin tarifteki miktarını grama çevirip değerlerini topla; sıvı
-  yağ, tereyağı, peynir, şeker gibi az kullanılan ama kalorisi yüksek
-  malzemeleri atlama (su ve tuz 0). calories yaklaşık 4×protein + 4×carbs +
-  9×fat ile tutarlı olsun.
+- nutritionBreakdown: ingredients listesindeki HER malzeme için bir satır,
+  değerler yalnızca sayı olarak: item (malzemenin kısa adı), grams (tarifteki
+  miktarın gram karşılığı; sıvılarda ml≈g), calories (kcal), protein (g),
+  carbs (karbonhidrat, g), fat (yağ, g). Değerler o malzemenin tarifteki
+  MİKTARININ TAMAMI için olsun; porsiyona BÖLME, toplamı ve bölmeyi biz
+  yapacağız. Sıvı yağ, tereyağı, peynir, şeker gibi az kullanılan ama
+  kalorisi yüksek malzemeleri atlama; su ve tuz için 0 yaz.
 
 Cevabın SADECE JSON formatında olsun, başka hiçbir açıklama ekleme. Tam olarak
 şu yapıda cevap ver:
@@ -231,7 +231,9 @@ Cevabın SADECE JSON formatında olsun, başka hiçbir açıklama ekleme. Tam ol
       "estimatedTime": "...",
       "tip": "...",
       "servingCount": 0,
-      "totalNutrition": { "calories": 0, "protein": 0, "carbs": 0, "fat": 0 }
+      "nutritionBreakdown": [
+        { "item": "...", "grams": 0, "calories": 0, "protein": 0, "carbs": 0, "fat": 0 }
+      ]
     }
   ]
 }
